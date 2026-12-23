@@ -65,7 +65,7 @@ export function analyze(channels, sampleRate, progress = () => {}) {
   const put = (t, p) => {
     let tot = 0;
     for (let b = 0; b < BANDS; b++) {
-      let s = 0; for (let k = edges[b]; k < edges[b + 1]; k++) s += p[k];
+      let s = 0; for (let k = edges[b]; k < edges[b + 1] && k < WIN / 2; k++) s += p[k];
       tot += s;
       spec[t * BANDS + b] = dlog2(1 + 40 * s / (edges[b + 1] - edges[b]));
     }
@@ -311,7 +311,7 @@ export function analyze(channels, sampleRate, progress = () => {}) {
   for (let j = 0; j < nBars; j++) { let m = 0; const s = new Float64Array(12); for (let q = 0; q < meter; q++) for (let k = 0; k < 12; k++) s[k] += bchr[(phase + j * meter + q) * 12 + k]; for (let k = 0; k < 12; k++) if (s[k] > s[m]) m = k; root[j] = m; }
 
   // Anfang und Ende ohne Stille
-  let first = 0, last = nb - 1; const thr = quantile(sL, 0.5) * 0.18;
+  let first = 0, last = nb - 1; const mid = quantile(sL, 0.5), thr = mid > 1 ? mid * 0.18 : quantile(sL, 0.9) * 0.15;      // mehr als die Hälfte Stille: an den lauten Stellen messen
   while (first < nb - 8 && sL[first] < thr) first++;
   while (last > 8 && sL[last] < thr) last--;
   progress(0.95);
@@ -364,21 +364,24 @@ function fingerprint(spec, T, fps) {
 const POP = new Uint8Array(65536); for (let i = 1; i < 65536; i++) POP[i] = POP[i >> 1] + (i & 1);
 // Vergleicht zwei Fingerabdrücke. Ergebnis: Fehleranteil (0 = gleich, 0,5 = fremd) und Versatz in Sekunden.
 // Beide liegen im Raster von 0,25 s. Weil jeder Wert über 0,6 s gemittelt ist, reicht das auch bei krummem Versatz.
-export function compareFp(aStr, bStr, maxShift = 6) {
-  const a = b64dec(aStr), b = b64dec(bStr), na = a.length >> 1, nb = b.length >> 1; let best = { ber: 1, shift: 0 };
-  const K = Math.floor(maxShift / FP_STEP);
+export function compareFp(aStr, bStr, maxShift = 9.5) {
+  const a = b64dec(aStr), b = b64dec(bStr), na = a.length >> 1, nb = b.length >> 1;
+  const K = Math.floor(maxShift / FP_STEP), E = new Float64Array(2 * K + 3).fill(1); let m = 0;
   for (let s = -K; s <= K; s++) {
     let e = 0, n = 0; for (let i = Math.max(4, 4 - s); i < na - 4 && i + s < nb - 4; i++) { e += POP[(a[i * 2] | a[i * 2 + 1] << 8) ^ (b[(i + s) * 2] | b[(i + s) * 2 + 1] << 8)]; n += 16; }
-    if (n > 800 || (n > 200 && Math.min(na, nb) < 80)) { const ber = e / n; if (ber < best.ber) best = { ber, shift: s * FP_STEP }; }
+    if (n > 800 || (n > 200 && Math.min(na, nb) < 80)) { E[s + K + 1] = e / n; if (e / n < E[m]) m = s + K + 1; }
   }
-  return best;
+  if (E[m] === 1) return { ber: 1, shift: 0 };
+  // Der Fehler steigt links und rechts vom Treffer gleich steil an. Aus den Nachbarn folgt der Versatz auf wenige Millisekunden.
+  const l = E[m - 1], r = E[m + 1], q = Math.max(l, r) - E[m];
+  return { ber: E[m], shift: (m - K - 1 + (q > 0 && l < 1 && r < 1 ? (l - r) / (2 * q) : 0)) * FP_STEP };
 }
 // Feiner Versatz: die Beats beider Analysen übereinanderlegen. local = blueprint + off
 export function alignBeats(localBeats, bpBeats, coarseMs) {
   let best = 1e18, off = coarseMs;
   const score = o => { let s = 0, j = 0, n = 0; for (let i = 4; i < bpBeats.length - 4; i++) { const t = bpBeats[i] + o; while (j + 1 < localBeats.length && Math.abs(localBeats[j + 1] - t) <= Math.abs(localBeats[j] - t)) j++; s += Math.min(150, Math.abs(localBeats[j] - t)); n++; } return s / Math.max(1, n); };
-  for (let o = coarseMs - 260; o <= coarseMs + 260; o += 4) { const s = score(o) + Math.abs(o - coarseMs) * 0.02; if (s < best) { best = s; off = o; } }
-  return { off, err: best };
+  for (let o = coarseMs - 40; o <= coarseMs + 40; o += 2) { const s = score(o) + Math.abs(o - coarseMs) * 0.02; if (s < best) { best = s; off = o; } }
+  return best < 10 ? { off, err: best } : { off: coarseMs, err: best };
 }
 
 // ---------- Nur fürs Auge: Spektrum-Landschaft und Wellenform ----------

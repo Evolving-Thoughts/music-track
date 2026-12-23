@@ -2,7 +2,7 @@
 import { World, paletteFor } from './world.js';
 import { buildTrack, DS, ELEM_NAMES } from './track.js';
 import { Car, Bot, STEP, simulate, frame } from './physics.js';
-import { unpack, alignBeats } from './analysis.js';
+import { unpack, alignBeats, songId } from './analysis.js';
 import { b64dec, b64enc, clamp, lerp } from './dmath.js';
 import { Sound } from './audio.js';
 import * as store from './store.js';
@@ -22,9 +22,9 @@ let view = 'menu', cur = null, race = null, attract = null, picked = new Map(), 
 // ---------- Ansichten ----------
 function show(v) {
   view = v; document.body.dataset.view = v; if (v !== 'race') snd.quiet();
-  if (v === 'menu') { fillLibrary(); $('note').hidden = !$('note').textContent; } const s = document.querySelector('.sheet#' + v); if (s) { s.scrollTop = 0; }
+  if (v === 'menu') { if (cur?.tr && !race && !attract) { attract = { car: new Car(cur.tr), bot: new Bot(cur.tr) }; world.clearGhosts(); world.resetRun(); } fillLibrary(); $('note').hidden = !$('note').textContent; } const s = document.querySelector('.sheet#' + v); if (s) { s.scrollTop = 0; }
 }
-function tint(pal) { const r = document.documentElement.style; r.setProperty('--road', css(pal.road)); r.setProperty('--line', css(pal.line)); r.setProperty('--rail', css(pal.rail)); r.setProperty('--acc', css(pal.acc)); document.querySelector('meta[name=theme-color]').content = css(pal.road); }
+function tint(pal) { const r = document.documentElement.style; r.setProperty('--road', css(pal.road)); r.setProperty('--line', css(pal.line)); r.setProperty('--rail', css(pal.rail)); r.setProperty('--on-rail', (pal.rail >> 16) * 0.299 + (pal.rail >> 8 & 255) * 0.587 + (pal.rail & 255) * 0.114 > 128 ? '#15131a' : '#fff'); r.setProperty('--acc', css(pal.acc)); document.querySelector('meta[name=theme-color]').content = css(pal.road); }
 const note = t => { $('note').textContent = t || ''; $('note').hidden = !t; };
 
 // ---------- Strecke aufbauen ----------
@@ -58,36 +58,45 @@ async function openFile(file, demo) {
     if (/\.(m4p|aax|ogg_encrypted)$/i.test(file.name || '')) throw new Error('schutz');
     const a = await analyseFile(await file.arrayBuffer(), file.name, step); if (job !== loadJob) return; step(0.96);
     a.title = (demo?.title || a.tags.title || base || 'Ohne Titel').slice(0, 120); a.artist = (demo?.artist || a.tags.artist || '').slice(0, 120);
-    const r = await store.resolveSong(a); if (job !== loadJob) return; let off = 0;
+    const r = await store.resolveSong(a, wantedId); if (job !== loadJob) return; let off = 0;
     if (r.song.id !== a.id) off = alignBeats(unpack(a.bp).beats, unpack(r.song.bp).beats, r.shift * 1000).off / 1000;       // andere Datei, gleiche Aufnahme
     a.viz.off = off; cur = { off, wav: a.wav }; const s = setTrack({ ...r.song, added: r.song.added || Date.now() }, a.viz); snd.load(a.wav); store.keepAudio(s.song.id, file); store.saveSong(s.song);
     cur.same = r.found && r.song.id !== a.id; cur.wrong = wantedId && wantedId !== s.song.id; wantedId = null; openSong();
   } catch (e) { if (job !== loadJob) return; console.warn(e); note(ERR[e.message] || 'Das hat nicht geklappt. Die Datei ließ sich nicht als Musik lesen. Probier eine MP3.'); show('menu'); }
 }
 async function openDemo(key) {
-  const [, title] = DEMOS.find(d => d[0] === key); snd.unlock(); $('l-title').textContent = title; $('l-text').textContent = 'Song laden'; $('l-bar').style.width = '0'; show('load');
-  try { const r = await fetch(`songs/${key}.mp3`); if (!r.ok) throw 0; await openFile(new File([await r.arrayBuffer()], key + '.mp3'), { title, artist: 'Music Track' }); } catch { note('Der Beispielsong ließ sich nicht laden. Prüf deine Internetverbindung.'); show('menu'); }
+  const [, title] = DEMOS.find(d => d[0] === key), job = ++loadJob; snd.unlock(); stopRace(); $('l-title').textContent = title; $('l-text').textContent = 'Song laden'; $('l-bar').style.width = '0'; show('load');
+  try { const r = await fetch(`songs/${key}.mp3`); if (!r.ok) throw 0; const b = await r.arrayBuffer(); if (job !== loadJob) return; await openFile(new File([b], key + '.mp3'), { title, artist: 'Music Track' }); } catch { if (job !== loadJob) return; note('Der Beispielsong ließ sich nicht laden. Prüf deine Internetverbindung.'); show('menu'); }
 }
 async function openKnown(id) {                      // Song aus der Liste
-  const f = await store.audioOf(id); if (f) return openFile(f); const demo = demoIds.get(id); if (demo) return openDemo(demo);
+  const job = ++loadJob; stopRace(); $('l-title').textContent = 'Strecke wird geladen'; $('l-text').textContent = 'Bauplan holen'; $('l-bar').style.width = '0'; show('load');
+  const f = await store.audioOf(id); if (job !== loadJob) return; if (f) return openFile(f); const demo = demoIds.get(id); if (demo) return openDemo(demo);
   let s = await store.get('song:' + id); if (!s) { try { const r = (await store.rpc('get_song', { p_id: id }))[0]; if (r) s = { id: r.id, title: r.title, artist: r.artist, dur: r.dur_ms, par: r.par_ms, bp: r.bp, fp: r.fp, shared: true }; } catch { /* offline */ } }
-  if (!s) { note('Diese Strecke ist gerade nicht erreichbar.'); show('menu'); return; } cur = { off: 0 }; setTrack(s); wantedId = id; openSong();
+  if (job !== loadJob) return; const was = cur;
+  try { if (!s || !store.usable(s)) throw 0; cur = { off: 0 }; setTrack(s); } catch { cur = was; note('Diese Strecke ist gerade nicht erreichbar.'); show('menu'); return; }
+  wantedId = id; openSong();
 }
 
 // ---------- Songseite ----------
 let boardData = [];
 async function openSong() {
-  const c = cur, s = c.song, st = c.tr.stats; $('s-title').textContent = s.title; $('s-artist').textContent = s.artist || ''; show('song'); location.hash = 's-' + s.id;
+  const c = cur, s = c.song, st = c.tr.stats; $('s-title').textContent = s.title; $('s-artist').textContent = s.artist || ''; note(''); show('song'); location.hash = 's-' + s.id;
   const f = $('s-facts'); f.replaceChildren(); const add = (b, t) => { const l = el('li'); l.append(el('b', '', b), ' ' + t); f.append(l); };
   add(fmt(c.dur, 0), 'Minuten'); add(Math.round(c.tr.bpm), 'Schläge pro Minute'); add(num(st.km), 'km'); for (const [n, a, b] of [[st.jumps, 'Sprung', 'Sprünge'], [st.loops, 'Looping', 'Loopings'], [st.corks, 'Fassrolle', 'Fassrollen'], [st.helix, 'Spirale', 'Spiralen'], [st.walls, 'Steilkurve', 'Steilkurven']]) if (n) add(n, n === 1 ? a : b);
   drawWave($('s-wave'), 1, 0); const has = !!c.wav; $('s-go').textContent = has ? 'Losfahren' : 'Song-Datei auswählen';
   $('s-need').hidden = has && !c.same && !c.wrong; $('s-need').textContent = !has ? 'Zum Fahren brauchst du den Song als Datei auf diesem Gerät. Jede Fassung derselben Aufnahme passt, zum Beispiel deine eigene MP3.' : c.wrong ? 'Das ist eine andere Aufnahme als in der Herausforderung. Du kannst sie trotzdem fahren, sie hat ihre eigene Bestenliste.' : 'Wiedererkannt: Diese Aufnahme gibt es schon, du fährst auf derselben Strecke wie die anderen.';
-  const best = await store.best(s.id); if (cur !== c) return; c.best = best; $('s-medals').replaceChildren(...MEDALS.map(([n, m], i) => { const d = el('div', 'medal' + (best && best.time <= c.medals[i] ? ' got' : '')); d.style.setProperty('--m', m); d.append(n, el('b', '', fmt(c.medals[i], 1))); return d; }));
+  let best = await store.best(s.id); if (cur !== c) return; const medals = () => $('s-medals').replaceChildren(...MEDALS.map(([n, m], i) => { const d = el('div', 'medal' + (best && best.time <= c.medals[i] ? ' got' : '')); d.style.setProperty('--m', m); d.append(n, el('b', '', fmt(c.medals[i], 1))); return d; })); medals();
   picked = new Map(); if (best?.ghost) picked.set('me', { name: 'Dein Rekord', time: best.time, splits: best.splits, ghost: best.ghost }); boardData = []; drawBoard($('s-board'), best); $('s-hint').textContent = 'Bestenliste wird geladen';
-  try { boardData = await store.leaderboard(s.id); if (cur !== c) return; const mine = boardData.findIndex(r => r.player_id === me.id), rival = mine > 0 ? boardData[mine - 1] : mine < 0 ? boardData[0] : null; if (rival) { await pick(rival, true); if (cur === c && race) joinGhosts(); } $('s-hint').textContent = boardData.length ? 'Häkchen: Diese Geister fahren mit.' : 'Noch keine Zeit. Leg du die erste vor.'; } catch { $('s-hint').textContent = 'Die gemeinsame Bestenliste ist gerade nicht erreichbar. Deine Zeiten werden gespeichert und später nachgereicht.'; }
+  try { boardData = await store.leaderboard(s.id); if (cur !== c) return; const mine = boardData.findIndex(r => r.player_id === me.id), rival = mine > 0 ? boardData[mine - 1] : mine < 0 ? boardData[0] : null; const own = boardData[mine];
+    if (own && (!best || own.time_ms < Math.round(best.time * 1000))) {        // auf einem anderen Gerät schneller gefahren
+      const g = await store.ghostOf(s.id, me.id); if (cur !== c) return;
+      if (g) { best = { time: g.time_ms / 1000, splits: g.splits.map(x => x / 1000), hits: own.hits, falls: own.falls, ghost: g.ghost, date: Date.parse(own.updated_at), pending: false }; await store.set('best:' + s.id, best); medals(); if (g.ghost) picked.set('me', { name: 'Dein Rekord', ...best }); }
+    }
+    if (rival) await pick(rival, true); if (cur !== c) return; if (race) joinGhosts();
+    $('s-hint').textContent = boardData.length ? 'Häkchen: Diese Geister fahren mit.' : 'Noch keine Zeit. Leg du die erste vor.'; } catch { $('s-hint').textContent = 'Die gemeinsame Bestenliste ist gerade nicht erreichbar. Deine Zeiten werden gespeichert und später nachgereicht.'; }
   if (cur === c) drawBoard($('s-board'), best);
 }
-async function pick(r, on) { const k = r.player_id === me.id ? 'me' : r.player_id; if (!on) { picked.delete(k); return; } try { const g = await store.ghostOf(cur.song.id, r.player_id); if (g?.ghost) { while (picked.size >= 4) picked.delete(picked.keys().next().value); picked.set(k, { name: k === 'me' ? 'Dein Rekord' : g.name, time: g.time_ms / 1000, splits: g.splits.map(x => x / 1000), ghost: g.ghost }); } } catch { /* ohne Geist fahren */ } }
+async function pick(r, on) { const c = cur, k = r.player_id === me.id ? 'me' : r.player_id; if (!on) { picked.delete(k); return; } try { const g = await store.ghostOf(c.song.id, r.player_id); if (cur === c && g?.ghost) { while (picked.size >= 4) picked.delete(picked.keys().next().value); picked.set(k, { name: k === 'me' ? 'Dein Rekord' : g.name, time: g.time_ms / 1000, splits: g.splits.map(x => x / 1000), ghost: g.ghost }); } } catch { /* ohne Geist fahren */ } }
 function drawBoard(ol, best, choose = true) {
   const rows = boardData.map(r => ({ ...r, time: r.time_ms / 1000, mine: r.player_id === me.id })); if (best && !rows.some(r => r.mine)) rows.push({ rank: '', name: me.name || 'Du', time: best.time, mine: true, player_id: me.id, local: true });
   rows.sort((a, b) => a.time - b.time); ol.replaceChildren(...rows.map((r, i) => { const l = el('li', r.mine ? 'me' : ''); l.append(el('span', '', r.rank || (r.local ? '' : i + 1)), el('span', 'n', r.name), el('span', '', fmt(r.time)));
@@ -104,12 +113,12 @@ function drawWave(cv, done, marks) {
 
 // ---------- Geister ----------
 function packGhost(rec) { const n = rec.length / 3, b = new ArrayBuffer(n * 8), v = new DataView(b); for (let i = 0; i < n; i++) { v.setUint32(i * 8, Math.round(rec[i * 3] * 100), true); v.setInt16(i * 8 + 4, clamp(Math.round(rec[i * 3 + 1] * 100), -32000, 32000), true); v.setInt16(i * 8 + 6, clamp(Math.round(rec[i * 3 + 2] * 50), -32000, 32000), true); } const o = b64enc(new Uint8Array(b)); return o.length < 119000 ? o : ''; }
-function openGhost(g) { try { const u = b64dec(g.ghost), v = new DataView(u.buffer), n = u.length >> 3; return { ...g, n, at(t) { const q = clamp(t * 10, 0, n - 1.001), i = Math.floor(q), f = q - i, s0 = v.getUint32(i * 8, true) / 100, s1 = v.getUint32(i * 8 + 8, true) / 100, k = Math.abs(s1 - s0) > 40 ? 0 : f; return [lerp(s0, s1, k), lerp(v.getInt16(i * 8 + 4, true), v.getInt16(i * 8 + 12, true), k) / 100, lerp(v.getInt16(i * 8 + 6, true), v.getInt16(i * 8 + 14, true), k) / 50]; } }; } catch { return null; } }
+function openGhost(g) { try { const u = b64dec(g.ghost), v = new DataView(u.buffer), n = u.length >> 3; if (n < 2) return null; return { ...g, n, at(t) { const q = clamp(t * 10, 0, n - 1.001), i = Math.floor(q), f = q - i, s0 = v.getUint32(i * 8, true) / 100, s1 = v.getUint32(i * 8 + 8, true) / 100, k = Math.abs(s1 - s0) > 40 ? 0 : f; return [lerp(s0, s1, k), lerp(v.getInt16(i * 8 + 4, true), v.getInt16(i * 8 + 12, true), k) / 100, lerp(v.getInt16(i * 8 + 6, true), v.getInt16(i * 8 + 14, true), k) / 50]; } }; } catch { return null; } }
 
 // ---------- Rennen ----------
 const keys = { left: 0, right: 0, gas: 0, brake: 0, drift: 0 };
 function startRace() {
-  if (!cur?.wav) { $('file').click(); return; } snd.unlock(); attract = null; $('settings').open && $('settings').close();
+  if (!cur?.wav) { $('file').click(); return; } snd.unlock(); if (!cur.song.shared) store.registerSong(cur.song); attract = null; $('settings').open && $('settings').close();
   world.clearGhosts();
   race = { car: new Car(cur.tr), ghosts: [], ref: null, rec: [], state: 'count', count: 3, wait: 0.35, beat: clamp(60 / cur.tr.bpm, 0.36, 0.62), paused: false }; joinGhosts(); acc = 0; world.resetRun(); world.camDir.set(cur.tr.tx[3], cur.tr.ty[3], cur.tr.tz[3]); world.camUp.set(0, 1, 0);
   snd.cue(cur.tr.t0 + cur.off); $('h-song').textContent = cur.song.title; $('h-sec').textContent = ''; $('h-combo').textContent = $('h-combot').textContent = ''; $('h-lead').textContent = ''; $('h-count').textContent = ''; $('h-cp').className = $('h-msg').className = ''; show('race'); $('view').focus?.(); if (document.activeElement !== document.body) document.activeElement?.blur();
@@ -148,13 +157,15 @@ function onEvent(e, car) {
 }
 async function finish(time) {
   const r = race, c = cur, car = r.car; r.state = 'end'; snd.quiet(); snd.filter(false, 0.02); snd.fade(7); [0, 2, 4, 5, 7].forEach((n, i) => snd.tone(snd.note(c.tr.key, c.tr.mode, n + 3), 0.7, 0.16, 'triangle', 1, i * 0.1)); world.passGate(-1);
-  const run = { time, splits: car.splits.slice(), hits: car.hits, falls: car.falls, ghost: packGhost(r.rec) }, m = c.medals.findIndex(x => time <= x), prev = await store.best(c.song.id); await new Promise(q => setTimeout(q, 1500)); if (race !== r) return;
+  const run = { time, splits: car.splits.slice(), hits: car.hits, falls: car.falls, ghost: packGhost(r.rec) }, m = c.medals.findIndex(x => time <= x), prev = await store.best(c.song.id), now = !prev || time < prev.time ? run : prev, sent = store.submit(c.song, run);
+  if (cur === c) picked.set('me', { name: 'Dein Rekord', time: now.time, splits: now.splits, ghost: now.ghost });      // gleich speichern, auch wer sofort neu startet verliert nichts
+  await new Promise(q => setTimeout(q, 1500)); if (race !== r) return;
   $('e-song').textContent = c.song.title; $('e-time').textContent = fmt(time); const d = c.dur - time; $('e-vs').textContent = `${num(Math.abs(d))} s ${d >= 0 ? 'schneller' : 'langsamer'} als der Song` + (prev ? time < prev.time ? `, neuer Rekord um ${num(prev.time - time, 2)} s` : `, ${num(time - prev.time, 2)} s hinter deinem Rekord` : '');
   const md = $('e-medal'); md.replaceChildren(); if (m >= 0) { const i = el('i'); i.style.setProperty('--m', MEDALS[m][1]); md.append(i, el('span', '', MEDALS[m][0] + (m ? `, noch ${num(time - c.medals[m - 1], 1)} s bis ${MEDALS[m - 1][0]}` : ', schneller als der Computer'))); } else md.append(el('span', '', `Noch ${num(time - c.medals[3], 1)} s bis Bronze`));
   const f = $('e-facts'); f.replaceChildren(); for (const [b, t] of [[`${car.hits} von ${c.tr.pads.length}`, 'Noten'], [car.best, 'längste Serie'], [Math.round(car.topSpeed * 3.6), 'km/h Spitze'], [num(car.airMax), 's längster Flug'], [car.falls, car.falls === 1 ? 'Sturz' : 'Stürze']]) { const l = el('li'); l.append(el('b', '', String(b)), ' ' + t); f.append(l); }
-  $('e-name').hidden = !!me.name; $('e-n').value = ''; boardData = []; const now = !prev || time < prev.time ? run : prev; drawBoard($('e-board'), now, false); $('e-net').textContent = 'Zeit wird eingetragen'; show('end'); $('e-re').focus({ preventScroll: true });
-  const send = async () => { const s = await store.submit(c.song, run); if (cur !== c) return; $('e-net').textContent = !s.online ? 'Gerade keine Verbindung zur Bestenliste. Deine Zeit ist gespeichert und wird nachgereicht.' : s.rank ? `Platz ${s.rank} von ${s.total}` : ''; try { boardData = await store.leaderboard(c.song.id); } catch { /* lokal */ } if (cur === c) drawBoard($('e-board'), now, false); }; send();
-  const g = { name: 'Dein Rekord', time: now.time, splits: now.splits, ghost: now.ghost }; picked.set('me', g); r.after = true;
+  $('e-name').hidden = !!me.name; $('e-n').value = ''; boardData = []; drawBoard($('e-board'), now, false); $('e-net').textContent = 'Zeit wird eingetragen'; show('end'); $('e-re').focus({ preventScroll: true });
+  const send = async () => { const s = await sent; if (cur !== c) return; $('e-net').textContent = s.refused ? 'Die Bestenliste hat diese Zeit nicht angenommen. Sie ist nur auf diesem Gerät gespeichert.' : !s.online ? 'Gerade keine Verbindung zur Bestenliste. Deine Zeit ist gespeichert und wird nachgereicht.' : s.rank ? `Platz ${s.rank} von ${s.total}` : ''; try { boardData = await store.leaderboard(c.song.id); } catch { /* lokal */ } if (cur === c) drawBoard($('e-board'), now, false); }; send();
+  r.after = true;
 }
 $('e-name').onsubmit = async e => { e.preventDefault(); const n = $('e-n').value.trim(); if (!n) return; $('e-name').hidden = true; try { await me.save(n); boardData = await store.leaderboard(cur.song.id); } catch { prefs.set('name', n); } drawBoard($('e-board'), await store.best(cur.song.id), false); };
 
@@ -189,7 +200,7 @@ $('keys').innerHTML = [['W oder Pfeil hoch', 'Gas'], ['A, D oder Pfeile', 'Lenke
 addEventListener('keydown', e => {
   if (e.target.matches?.('input:not([type=checkbox],[type=range],[type=file]),select') || $('settings').open) return; const k = MAP[e.code];
   if (view === 'race' && race) { if (k) { keys[k] = 1; e.preventDefault(); return; } if (e.repeat) return; if (e.code === 'KeyR' || e.code === 'Enter') { if (race.state === 'go' && !race.car.done) race.car.respawn(); e.preventDefault(); } else if (e.code === 'Backspace' || e.code === 'Delete') { e.preventDefault(); startRace(); } else if (e.code === 'Escape' || e.code === 'KeyP') pauseRace(true); else if (e.code === 'KeyC') { world.camMode = (world.camMode + 1) % 3; prefs.set('cam', world.camMode); } else if (e.code === 'KeyF') full(); return; }
-  if (e.repeat) return; if (view === 'pause' && (e.code === 'Escape' || e.code === 'KeyP')) pauseRace(false); else if (view === 'end' && (e.code === 'Backspace' || e.code === 'Delete')) { e.preventDefault(); startRace(); } else if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) full();
+  if (e.repeat) { if (view === 'end' && (e.code === 'Space' || e.code === 'Enter')) e.preventDefault(); return; } if (view === 'pause' && (e.code === 'Escape' || e.code === 'KeyP')) pauseRace(false); else if (view === 'end' && (e.code === 'Backspace' || e.code === 'Delete')) { e.preventDefault(); startRace(); } else if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) full();
 });
 addEventListener('keyup', e => { const k = MAP[e.code]; if (k) keys[k] = 0; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = 0; }); document.addEventListener('visibilitychange', () => { if (document.hidden && view === 'race') pauseRace(true); last = 0; });
@@ -209,24 +220,28 @@ async function fillLibrary() {
 }
 $('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); };
 let over = 0; addEventListener('dragenter', e => { e.preventDefault(); over++; document.body.classList.add('over'); }); addEventListener('dragleave', () => { if (--over <= 0) { over = 0; document.body.classList.remove('over'); } }); addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); over = 0; document.body.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) openFile(f); else note('Aus Spotify oder dem Browser lässt sich kein Ton herausziehen. Du brauchst den Song als Datei, zum Beispiel als MP3.'); });
-const toMenu = () => { loadJob++; stopRace(); snd.pause(); wantedId = null; history.replaceState(null, '', location.pathname + location.search); if (cur?.tr && !attract) { attract = { car: new Car(cur.tr), bot: new Bot(cur.tr) }; world.clearGhosts(); } show('menu'); };
+const toMenu = () => { loadJob++; stopRace(); snd.pause(); wantedId = null; note(''); history.replaceState(null, '', location.pathname + location.search); show('menu'); };
 $('s-back').onclick = $('p-out').onclick = toMenu; $('e-out').onclick = toMenu; $('s-go').onclick = startRace; $('e-re').onclick = startRace; $('p-re').onclick = startRace; $('p-go').onclick = () => pauseRace(false);
-$('s-share').onclick = async () => { store.registerSong(cur.song); const u = location.origin + location.pathname + '#s-' + cur.song.id; try { await navigator.clipboard.writeText(u); $('s-share').textContent = 'Link kopiert'; } catch { $('s-share').textContent = u; } setTimeout(() => { $('s-share').textContent = 'Link zu dieser Strecke kopieren'; }, 4000); };
+$('s-share').onclick = async () => { const reg = store.registerSong(cur.song), u = location.origin + location.pathname + '#s-' + cur.song.id; try { await navigator.clipboard.writeText(u); $('s-share').textContent = 'Link kopiert'; } catch { $('s-share').textContent = u; } if (!await reg) $('s-share').textContent += '. Er geht erst, wenn die Bestenliste wieder erreichbar ist und du ihn dann noch einmal kopierst.'; setTimeout(() => { $('s-share').textContent = 'Link zu dieser Strecke kopieren'; }, 4000); };
 
 // ---------- Einstellungen ----------
 const openSet = () => { $('o-name').value = me.name; $('o-music').value = prefs.get('vMusic', 90); $('o-fx').value = prefs.get('vFx', 60); $('o-follow').checked = snd.follow; $('o-qual').value = String(prefs.get('qual', 'auto')); $('o-code').value = me.secret; $('settings').showModal(); };
 $('b-set').onclick = $('p-set').onclick = openSet; $('o-music').oninput = e => { prefs.set('vMusic', +e.target.value); snd.vol.music = e.target.value / 100; snd.applyVol(); }; $('o-fx').oninput = e => { prefs.set('vFx', +e.target.value); snd.vol.fx = e.target.value / 100; snd.applyVol(); };
 $('o-follow').onchange = e => { snd.follow = e.target.checked; prefs.set('follow', snd.follow); }; $('o-qual').onchange = e => { const v = e.target.value; prefs.set('qual', v); world.setQuality(v === 'auto' ? 2 : +v); };
 $('o-copy').onclick = async () => { try { await navigator.clipboard.writeText($('o-code').value); $('o-copy').textContent = 'Kopiert'; setTimeout(() => { $('o-copy').textContent = 'Kopieren'; }, 2500); } catch { $('o-code').select(); } };
-$('settings').addEventListener('close', async () => { const n = $('o-name').value.trim(), c = $('o-code').value.trim(); if (c && c !== me.secret) { let ok = false; try { ok = await me.adopt(c); } catch { /* offline */ } note(ok ? `Willkommen zurück, ${me.name}.` : 'Diesen Spieler-Code gibt es nicht. Dein bisheriger bleibt aktiv.'); if (view === 'menu') fillLibrary(); return; } if (n !== me.name) { prefs.set('name', n); if (n) me.save(n).catch(() => {}); } });
+$('settings').addEventListener('close', async () => { const n = $('o-name').value.trim(), c = $('o-code').value.trim(); if (c && c !== me.secret) { let ok = null; const old = me.id && me.secret; try { ok = await me.adopt(c); } catch { /* offline */ } note(ok ? `Willkommen zurück, ${me.name}.` + (old ? ` Der bisherige Code dieses Geräts war ${old}` : '') : ok === false ? 'Diesen Spieler-Code gibt es nicht. Dein bisheriger bleibt aktiv.' : 'Keine Verbindung zur Bestenliste. Dein bisheriger Code bleibt aktiv, versuch es später noch einmal.'); if (view === 'menu') fillLibrary(); return; } if (n !== me.name) { prefs.set('name', n); if (n) me.save(n).catch(() => {}); } });
 
 // ---------- Start ----------
+const hashId = () => /^#s-([0-9a-f]{16})$/.exec(location.hash)?.[1];
+addEventListener('hashchange', () => {           // Link im offenen Spiel eingefügt oder Zurück-Taste des Browsers
+  const id = hashId(); if (id) { if (id !== cur?.song?.id || view === 'menu') openKnown(id); }
+  else if (view === 'race') { history.pushState(null, '', '#s-' + cur.song.id); pauseRace(true); } else if (view !== 'menu') toMenu();
+});
 addEventListener('resize', () => { world.resize(); if (cur?.tr && view === 'song') drawWave($('s-wave'), 1, 0); });
 (async () => {
-  const q = prefs.get('qual', 'auto'); if (q !== 'auto') world.setQuality(+q); fillDemos({}); show('menu'); const want = /^#s-([0-9a-f]{16})$/.exec(location.hash)?.[1];
+  const q = prefs.get('qual', 'auto'); if (q !== 'auto') world.setQuality(+q); fillDemos({}); show('menu'); requestAnimationFrame(loop); store.flush().catch(() => {}); const want = hashId();
   const l = await Promise.all(DEMOS.map(async ([k]) => { const d = await (await fetch(`songs/${k}.json`)).json(); d.viz.land = b64dec(d.viz.land); d.viz.wave = b64dec(d.viz.wave); demoData[k] = d; demoIds.set(d.id, k); return [k, d]; })).catch(e => { console.warn(e); return []; });
-  if (l.length) { const cols = {}; for (const [k, d] of l) { const p = paletteFor(d.bp); cols[k] = [css(p.car), k === 'neonjagd' ? css(p.car2) : css(p.car2)]; } fillDemos(cols); if (want) await openKnown(want); else { const [, d] = l[0]; cur = { off: 0 }; setTrack({ id: d.id, title: d.title, artist: d.artist, dur: d.bp.dur, bp: d.bp, fp: d.fp }, d.viz); } }
+  if (l.length) { const cols = {}; for (const [k, d] of l) { const p = paletteFor(d.bp); cols[k] = [css(p.car), k === 'neonjagd' ? css(p.car2) : css(p.car2)]; } fillDemos(cols); if (want) await openKnown(want); if (!cur?.tr) { const [, d] = l[0]; cur = { off: 0 }; setTrack({ id: d.id, title: d.title, artist: d.artist, dur: d.bp.dur, bp: d.bp, fp: d.fp }, d.viz); } }
   else if (want) await openKnown(want);
-  store.flush().catch(() => {}); requestAnimationFrame(loop);
 })();
 if (new URLSearchParams(location.search).has('test')) Object.assign(window, { MT: { auto: null, world, snd, store, get race() { return race; }, get cur() { return cur; }, get view() { return view; }, openFile, startRace, keys, Bot, simulate } });

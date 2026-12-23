@@ -47,7 +47,7 @@ Songs müssen als Datei vorliegen (MP3, M4A, FLAC, WAV, OGG). Spotify und andere
 ## Was gespeichert wird
 
 * Die Tondatei bleibt auf dem eigenen Rechner und wird nie hochgeladen.
-* Öffentlich sichtbar sind Songtitel, Spielername, Zeiten und der gefahrene Weg (Geist), sobald eine Zeit gefahren oder ein Link geteilt wurde.
+* Öffentlich sichtbar sind Songtitel, Spielername, Zeiten und der gefahrene Weg (Geist), sobald jemand mit dem Song losfährt oder den Link teilt.
 * Ein Konto gibt es nicht. Wer auf einem zweiten Rechner weiterspielen will, kopiert den Spieler-Code aus den Einstellungen. Der Code ist wie ein Passwort und gehört niemand anderem gezeigt.
 
 ## Technik

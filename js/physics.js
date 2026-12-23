@@ -23,7 +23,7 @@ export const lateral = (c, f) => (c.px - f.px) * f.bx + (c.py - f.py) * f.by + (
 export class Car {
   constructor(tr) { this.tr = tr; this.fr = {}; this.events = []; this.restart(); }
   restart() {
-    Object.assign(this, { t: 0, tick: 0, pad: 0, blk: 0, cp: 0, combo: 0, best: 0, hits: 0, falls: 0, boostV: 0, driftT: 0, steer: 0, done: false, splits: [], cpSpeed: [], gone: new Set(), topSpeed: 0, airMax: 0 });
+    Object.assign(this, { t: 0, tick: 0, pad: 0, blk: 0, cp: 0, combo: 0, best: 0, hits: 0, falls: 0, boostV: 0, driftT: 0, steer: 0, done: false, splits: [], cpSpeed: [], gone: new Set(), got: new Set(), topSpeed: 0, airMax: 0 });
     this.place(6, 0);
   }
   place(s, speed) {
@@ -85,9 +85,11 @@ export class Car {
   }
 
   fly(inp, dt, f) {
-    const tr = this.tr, h0 = this.h; this.airT += dt; this.uy -= G * dt;
+    const tr = this.tr, h0 = this.h, x0 = this.x; this.airT += dt; this.uy -= G * dt;
     const as = this.steer * 15 * dt; this.ux += f.bx * as; this.uy += f.by * as * 0.2; this.uz += f.bz * as;
     this.px += this.ux * dt; this.py += this.uy * dt; this.pz += this.uz * dt; this.locate(f); this.slip = 0; this.drifting = false;
+    // Hebt das Auto kurz ab, hält die Leitplanke trotzdem. Echte Sprünge haben keine.
+    if (!this.lost && !tr.air[f.k] && this.h > -1.3 && this.h < 5 && Math.abs(x0) < f.w / 2 + 0.6) this.rails(f, dt); else this.scrape = false;
     // Nase folgt der Flugbahn, Unterboden richtet sich nach der Landefläche
     const v = this.speed || 1, q = 1 - Math.exp(-2.6 * dt); let x = this.fx + (this.ux / v - this.fx) * q, y = this.fy + (this.uy / v - this.fy) * q, z = this.fz + (this.uz / v - this.fz) * q; const l = Math.sqrt(x * x + y * y + z * z) || 1; this.fx = x / l; this.fy = y / l; this.fz = z / l;
     const up = Math.abs(this.h) < 40 && f.ny > 0.2 && !this.lost; this.lean(up ? f.nx : 0, up ? f.ny : 1, up ? f.nz : 0, 1 - Math.exp(-3 * dt));
@@ -127,6 +129,9 @@ export class Car {
       const dx = this.px - f.px, dy = this.py - f.py, dz = this.pz - f.pz, ds = clamp(dx * f.tx + dy * f.ty + dz * f.tz, -3, 3); this.s = clamp(this.s + ds * 0.98, 0, this.tr.total - 4); frame(this.tr, this.s, f); if (ds < 0.002 && ds > -0.002) break;
     }
     const dx = this.px - f.px, dy = this.py - f.py, dz = this.pz - f.pz; this.x = dx * f.bx + dy * f.by + dz * f.bz; this.h = dx * f.nx + dy * f.ny + dz * f.nz;
+    // Vor dem Start ist die Strecke zu Ende
+    const back = dx * f.tx + dy * f.ty + dz * f.tz;
+    if (this.s === 0 && back < 0) { this.px -= back * f.tx; this.py -= back * f.ty; this.pz -= back * f.tz; const v = Math.min(0, this.ux * f.tx + this.uy * f.ty + this.uz * f.tz); this.ux -= v * f.tx; this.uy -= v * f.ty; this.uz -= v * f.tz; }
   }
 
   after(dt) {
@@ -134,13 +139,14 @@ export class Car {
     const near = this.h < 1.2 && !this.lost;
     while (this.pad < tr.pads.length && tr.pads[this.pad].s <= this.s) {
       const p = tr.pads[this.pad];
-      if (this.s - p.s < 8) { if (near && Math.abs(this.x - p.x) < 2.3) { this.combo++; this.hits++; if (this.combo > this.best) this.best = this.combo; this.boostV = Math.min(16, this.boostV + 0.9 + Math.min(1, this.combo * 0.06)); this.events.push({ type: 'pad', i: this.pad, combo: this.combo, big: p.big }); } else { if (this.combo > 4) this.events.push({ type: 'miss', combo: this.combo }); this.combo = 0; } }
+      if (this.s - p.s < 8) { if (near && Math.abs(this.x - p.x) < 2.3) { this.combo++; this.got.add(this.pad); this.hits = this.got.size; if (this.combo > this.best) this.best = this.combo; this.boostV = Math.min(16, this.boostV + 0.9 + Math.min(1, this.combo * 0.06)); this.events.push({ type: 'pad', i: this.pad, combo: this.combo, big: p.big }); } else { if (this.combo > 4) this.events.push({ type: 'miss', combo: this.combo }); this.combo = 0; } }
       this.pad++;
     }
     for (let i = this.blk; i < tr.blocks.length && tr.blocks[i].s < this.s + 3; i++) {
       const b = tr.blocks[i]; if (b.s < this.s - 4) { if (i === this.blk) this.blk++; continue; }
       if (!this.gone.has(i) && Math.abs(b.s - this.s) < 2.4 && Math.abs(b.x - this.x) < 2.1 && this.h < b.h) { this.gone.add(i); this.ux *= 0.68; this.uy *= 0.68; this.uz *= 0.68; this.combo = 0; this.events.push({ type: 'block', i }); }
     }
+    if (this.lost) return;                       // im Fallen zählen weder Checkpoint noch Ziel
     while (this.cp < tr.cps.length && this.s >= tr.cps[this.cp]) { this.splits.push(this.t); this.cpSpeed.push(this.speed); this.cp++; this.events.push({ type: 'cp', n: this.cp, t: this.t }); }
     if (this.s >= tr.len) { const vt = Math.max(1, this.ux * this.fr.tx + this.uy * this.fr.ty + this.uz * this.fr.tz); this.time = Math.round((this.t - (this.s - tr.len) / vt) * 1000) / 1000; this.done = true; this.events.push({ type: 'finish', t: this.time }); }
   }

@@ -70,12 +70,14 @@ language sql stable security definer set search_path = '' as $$
   select p.id, p.name from public.players p where p.id = private.player_of(p_secret)
 $$;
 
--- Songs mit ähnlicher Länge; der Fingerabdruck wird im Browser verglichen
+-- Songs mit ähnlicher Länge, die ältesten zuerst; der Fingerabdruck wird im Browser verglichen
 create function public.find_songs(p_id text, p_dur integer) returns table (id text, title text, artist text, dur_ms integer, par_ms integer, fp text)
 language sql stable security definer set search_path = '' as $$
-  select s.id, s.title, s.artist, s.dur_ms, s.par_ms, s.fp from public.songs s
-  where s.id = p_id or s.dur_ms between p_dur - 9000 and p_dur + 9000
-  order by (s.id = p_id) desc, abs(s.dur_ms - p_dur), s.created_at limit 80
+  select q.id, q.title, q.artist, q.dur_ms, q.par_ms, q.fp from (
+    select s.* from public.songs s
+    where s.id = p_id or s.dur_ms between p_dur - 9000 and p_dur + 9000
+    order by (s.id = p_id) desc, abs(s.dur_ms - p_dur), s.created_at limit 80
+  ) q order by q.created_at, q.id
 $$;
 
 create function public.get_song(p_id text) returns table (id text, title text, artist text, dur_ms integer, par_ms integer, fp text, bp jsonb)
@@ -111,12 +113,13 @@ $$;
 -- Zeit eintragen: zählt nur, wenn sie schneller ist als die bisherige
 create function public.submit_score(p_secret text, p_song text, p_time integer, p_splits integer[], p_hits integer, p_falls integer, p_ghost text) returns table (rank bigint, total bigint, improved boolean)
 language plpgsql security definer set search_path = '' as $$
-declare v_player uuid := private.player_of(p_secret); v_dur integer; v_old integer; v_better boolean;
+declare v_player uuid := private.player_of(p_secret); v_par integer; v_old integer; v_better boolean;
 begin
   if v_player is null then raise exception 'player'; end if;
-  select s.dur_ms into v_dur from public.songs s where s.id = p_song;
-  if v_dur is null then raise exception 'song'; end if;
-  if p_time < v_dur * 0.45 then raise exception 'time'; end if;
+  select s.par_ms into v_par from public.songs s where s.id = p_song;
+  if v_par is null then raise exception 'song'; end if;
+  if p_time < v_par * 0.5 then raise exception 'time'; end if;          -- halb so lang wie der Computerfahrer schafft niemand
+  if coalesce(p_ghost, '') <> '' and char_length(p_ghost) < 24 then raise exception 'ghost'; end if;
   select c.time_ms into v_old from public.scores c where c.song_id = p_song and c.player_id = v_player;
   v_better := v_old is null or p_time < v_old;
   if v_better then

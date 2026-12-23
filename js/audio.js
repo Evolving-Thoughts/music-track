@@ -26,7 +26,8 @@ export class Sound {
   wire() { if (!this.wired && this.el && this.ctx) { this.src = this.ctx.createMediaElementSource(this.el); this.src.connect(this.lp); this.wired = true; } }
   drop() { if (this.el) { this.el.pause(); this.src?.disconnect(); URL.revokeObjectURL(this.url); this.el.removeAttribute('src'); this.el = null; this.src = null; } }
 
-  cue(at) { this.wire(); if (this.el) { this.el.pause(); this.el.currentTime = Math.max(0, at); this.on = false; } }
+  // Safari spielt nur ab, was schon einmal in einem Klick angespielt wurde. Darum hier kurz an und gleich wieder aus.
+  cue(at) { this.wire(); if (this.el) { this.el.play().catch(() => {}); this.el.pause(); this.el.currentTime = Math.max(0, at); this.on = false; } }
   play(at) { this.wire(); if (!this.el) return; if (at !== undefined && Math.abs(this.el.currentTime - at) > 0.03) this.el.currentTime = Math.max(0, at); this.el.playbackRate = this.rate = 1; this.ratio = 1; this.on = true; this.el.play().catch(() => { this.on = false; }); this.applyVol(); this.filter(false, 0.01); }
   pause() { this.on = false; this.el?.pause(); this.quiet(); }
   resume() { if (this.el) { this.on = true; this.el.play().catch(() => {}); } }

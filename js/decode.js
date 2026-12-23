@@ -55,7 +55,7 @@ export function readTags(u8) {
     const size = ver === 2 ? (u8[p + 3] << 16 | u8[p + 4] << 8 | u8[p + 5]) : ver === 4 ? ss(p + 4) : be(p + 4);
     if (map[id] && size > 1 && size < 2000) {
       const enc = u8[p + hd], b = u8.subarray(p + hd + 1, p + hd + size);
-      try { out[map[id]] = new TextDecoder(['windows-1252', 'utf-16', 'utf-16be', 'utf-8'][enc] || 'utf-8').decode(b).split('\0')[0].trim().slice(0, 120); } catch { /* Kopf unlesbar */ }
+      try { out[map[id]] = new TextDecoder(enc === 1 && b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : ['windows-1252', 'utf-16', 'utf-16be', 'utf-8'][enc] || 'utf-8').decode(b).split('\0')[0].trim().slice(0, 120); } catch { /* Kopf unlesbar */ }
     }
     p += hd + size;
   }

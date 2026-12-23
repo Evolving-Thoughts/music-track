@@ -1,0 +1,15 @@
+{
+  "name": "music-track-vendor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild three-entry.js --bundle --minify --format=esm --legal-comments=eof --outfile=../three.min.js && esbuild decoders-entry.js --bundle --minify --format=esm --legal-comments=eof --outfile=../decoders.min.js"
+  },
+  "dependencies": {
+    "@wasm-audio-decoders/flac": "0.2.12",
+    "codec-parser": "2.5.0",
+    "esbuild": "0.28.2",
+    "mpg123-decoder": "1.0.3",
+    "three": "0.186.1"
+  }
+}

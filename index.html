@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Music Track</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Rennspiel im Browser: Zieh einen Song hinein, und aus seiner Musik entsteht die Strecke. Mit Sprüngen, Loopings und Bestenliste.">
+<meta name="theme-color" content="#1d1a24">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/saira-latin-wdth-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-view="menu">
+<canvas id="view" aria-label="3D-Ansicht der Strecke"></canvas>
+
+<main id="menu" class="sheet">
+  <header>
+    <h1 class="logo" aria-label="Music Track"><span>Music</span><span>Track</span>
+      <svg viewBox="0 0 420 92" aria-hidden="true"><path class="edge" d="M-20 66H262C330 66 352 58 352 34S318 6 306 30s14 46 60 44 70-8 96-8"/><path class="asph" d="M-20 66H262C330 66 352 58 352 34S318 6 306 30s14 46 60 44 70-8 96-8"/><path class="dash" d="M-20 66H262C330 66 352 58 352 34S318 6 306 30s14 46 60 44 70-8 96-8"/></svg></h1>
+    <p>Dein Song wird zur Rennstrecke.</p>
+  </header>
+  <label id="drop" for="file"><b>Song hierher ziehen</b><span>oder Datei auswählen: MP3, M4A, FLAC, WAV, OGG</span><input id="file" type="file" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.opus,.aac"></label>
+  <p id="note" role="status" hidden></p>
+  <section aria-labelledby="h-demo"><h2 id="h-demo">Sofort losfahren</h2><div id="demos"></div></section>
+  <section aria-labelledby="h-lib" id="lib" hidden><h2 id="h-lib">Gefahrene Songs</h2><ul id="songs"></ul></section>
+  <footer><button id="b-set" class="link" type="button">Einstellungen</button><span id="net"></span></footer>
+</main>
+
+<section id="load" class="sheet" aria-live="polite">
+  <h2 id="l-title">Song wird gelesen</h2><div class="bar"><i id="l-bar"></i></div><p id="l-text">Datei öffnen</p>
+</section>
+
+<section id="song" class="sheet">
+  <button id="s-back" class="link" type="button">Zurück zur Songauswahl</button>
+  <h2 id="s-title"></h2><p id="s-artist"></p>
+  <canvas id="s-wave" height="60" aria-hidden="true"></canvas>
+  <ul id="s-facts"></ul>
+  <button id="s-go" class="go" type="button">Losfahren</button>
+  <p id="s-need" hidden></p>
+  <div id="s-medals"></div>
+  <h3>Bestenliste</h3><p class="hint" id="s-hint"></p><ol id="s-board" class="board"></ol>
+  <button id="s-share" class="link" type="button">Link zu dieser Strecke kopieren</button>
+</section>
+
+<div id="hud" aria-hidden="true">
+  <div class="tl"><b id="h-time">0:00,00</b><span id="h-lead"></span></div>
+  <div class="mid"><div id="h-cp"></div><div id="h-msg"></div></div>
+  <div id="h-count"></div>
+  <div class="tr"><span id="h-song"></span><span id="h-sec"></span></div>
+  <div class="br"><b id="h-kmh">0</b><small>km/h</small></div>
+  <div class="bl"><b id="h-combo"></b><small id="h-combot"></small></div>
+  <canvas id="h-wave" height="54"></canvas>
+</div>
+<div id="touch" aria-hidden="true"><button data-k="left" type="button">◀</button><button data-k="right" type="button">▶</button><button data-k="drift" type="button">Drift</button><button data-k="brake" type="button">Bremse</button><button data-k="respawn" type="button">Zurück</button><button data-k="pause" type="button">II</button></div>
+
+<section id="pause" class="sheet small">
+  <h2>Pause</h2>
+  <button id="p-go" class="go" type="button">Weiterfahren</button><button id="p-re" type="button">Neu starten</button><button id="p-set" type="button">Einstellungen</button><button id="p-out" type="button">Rennen verlassen</button>
+</section>
+
+<section id="end" class="sheet">
+  <p id="e-song"></p><h2 id="e-time"></h2><p id="e-vs"></p>
+  <div id="e-medal"></div><ul id="e-facts"></ul>
+  <form id="e-name" hidden><label for="e-n">Dein Name für die Bestenliste</label><div class="row"><input id="e-n" maxlength="20" autocomplete="nickname"><button type="submit">Eintragen</button></div></form>
+  <p id="e-net" class="hint"></p>
+  <ol id="e-board" class="board"></ol>
+  <div class="row"><button id="e-re" class="go" type="button">Nochmal</button><button id="e-out" type="button">Andere Strecke</button></div>
+</section>
+
+<dialog id="settings"><form method="dialog">
+  <h2>Einstellungen</h2>
+  <label for="o-name">Name in der Bestenliste</label><input id="o-name" maxlength="20" autocomplete="nickname">
+  <label for="o-music">Musik</label><input id="o-music" type="range" min="0" max="100">
+  <label for="o-fx">Motor und Effekte</label><input id="o-fx" type="range" min="0" max="100">
+  <label class="chk" for="o-follow"><input id="o-follow" type="checkbox"> Musik folgt dem Auto<small>Fährst du schneller, läuft der Song schneller. Aus: Der Song läuft immer im Original.</small></label>
+  <label for="o-qual">Bildqualität</label><select id="o-qual"><option value="auto">Automatisch</option><option value="2">Hoch</option><option value="1">Mittel</option><option value="0">Niedrig</option></select>
+  <label for="o-code">Dein Spieler-Code</label><div class="row"><input id="o-code" spellcheck="false" autocomplete="off"><button id="o-copy" type="button">Kopieren</button></div><small id="o-codet">Auf einem anderen Rechner hier einfügen, dann fährst du dort mit denselben Bestzeiten. Nicht weitergeben.</small>
+  <h3>Steuerung</h3>
+  <dl id="keys"></dl>
+  <button class="go" value="ok">Fertig</button>
+</form></dialog>
+<div id="flash"></div>
+<noscript>Music Track braucht JavaScript.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

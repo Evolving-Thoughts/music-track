@@ -8,8 +8,8 @@
 //   Energie     Tempo der Strecke, Härte der Kurven, Schräglage
 //   Drops       vorher bergauf, dann Sprung, Landung genau auf dem Drop
 //   Tonhöhe     hohe Töne machen die Straße schmal, tiefe machen sie breit
-import { PI, clamp, lerp, smooth, rng } from './dmath.js?v=13c5913e';
-import { unpack } from './analysis.js?v=13c5913e';
+import { PI, clamp, lerp, smooth, rng } from './dmath.js?v=16216232';
+import { unpack } from './analysis.js?v=16216232';
 
 export const TRACK_VERSION = 2;
 export const G = 25;              // Schwerkraft im Spiel, kräftiger als echt, damit Sprünge knackig sind

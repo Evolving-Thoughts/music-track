@@ -1,11 +1,12 @@
 // Spielablauf: Menü, Song laden, Countdown, Rennen, Ergebnis.
-import { World, paletteFor } from './world.js?v=13c5913e';
-import { buildTrack, DS, KINDS } from './track.js?v=13c5913e';
-import { Car, Bot, STEP, simulate, frame } from './physics.js?v=13c5913e';
-import { unpack, alignBeats, songId } from './analysis.js?v=13c5913e';
-import { b64dec, b64enc, clamp, lerp } from './dmath.js?v=13c5913e';
-import { Sound } from './audio.js?v=13c5913e';
-import * as store from './store.js?v=13c5913e';
+import { World, paletteFor } from './world.js?v=16216232';
+import { buildTrack, DS, KINDS } from './track.js?v=16216232';
+import { Car, Bot, STEP, simulate, frame } from './physics.js?v=16216232';
+import { ANALYSIS_VERSION, unpack, alignBeats, songId } from './analysis.js?v=16216232';
+import { b64dec, b64enc, clamp, lerp } from './dmath.js?v=16216232';
+import { ledOf } from './stadion.js?v=16216232';
+import { Sound } from './audio.js?v=16216232';
+import * as store from './store.js?v=16216232';
 
 const $ = id => document.getElementById(id), { prefs, me } = store, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const DEMOS = [['vollgas', 'Vollgas', 'schnell, zwei Drops'], ['wolkenbahn', 'Wolkenbahn', 'ruhig und weit'], ['neonjagd', 'Neonjagd', 'Drum and Bass']];
@@ -32,7 +33,7 @@ async function freshen() {
   $('neu').hidden = !newer; if (newer && ['menu', 'song'].includes(view) && !race) { let was = newer; try { was = sessionStorage.getItem('geladen'); sessionStorage.setItem('geladen', newer); } catch { /* gesperrt */ } if (was !== newer) reload(); }
 }
 async function reload() { try { await fetch(location.pathname, { cache: 'reload' }); } catch { /* dann eben so */ } location.reload(); }
-function tint(pal) { const r = document.documentElement.style; r.setProperty('--road', css(pal.road)); r.setProperty('--line', css(pal.line)); r.setProperty('--rail', css(pal.rail)); r.setProperty('--on-rail', (pal.rail >> 16) * 0.299 + (pal.rail >> 8 & 255) * 0.587 + (pal.rail & 255) * 0.114 > 128 ? '#15131a' : '#fff'); r.setProperty('--acc', css(pal.acc)); document.querySelector('meta[name=theme-color]').content = css(pal.road); }
+function tint(pal) { const r = document.documentElement.style; r.setProperty('--road', css(pal.road)); r.setProperty('--line', css(pal.line)); r.setProperty('--rail', css(pal.rail)); r.setProperty('--on-rail', (pal.rail >> 16) * 0.299 + (pal.rail >> 8 & 255) * 0.587 + (pal.rail & 255) * 0.114 > 128 ? '#15131a' : '#fff'); r.setProperty('--acc', css(pal.acc)); r.setProperty('--mel', css(pal.mel)); document.querySelector('meta[name=theme-color]').content = css(pal.road); }
 const note = t => { $('note').textContent = t || ''; $('note').hidden = !t; };
 
 // ---------- Strecke aufbauen ----------
@@ -48,7 +49,7 @@ function plainViz(bp) { const b = unpack(bp), n = Math.ceil(bp.dur / 200), land 
 let worker = null;
 function analyseFile(buf, name, onP) {
   return new Promise((ok, no) => {
-    worker?.terminate(); worker = new Worker(new URL('./worker.js?v=13c5913e', import.meta.url), { type: 'module' });
+    worker?.terminate(); worker = new Worker(new URL('./worker.js?v=16216232', import.meta.url), { type: 'module' });
     worker.onerror = e => { e.preventDefault?.(); no(new Error(e.message || 'Hintergrundprozess gestoppt')); };
     let tags = {}; const copy = buf.slice(0);
     worker.onmessage = async e => {
@@ -81,7 +82,7 @@ async function openKnown(id) {                      // Song aus der Liste
   const f = await store.audioOf(id); if (job !== loadJob) return; if (f) return openFile(f); const demo = demoIds.get(id); if (demo) return openDemo(demo);
   let s = await store.get('song:' + id); if (!s) { try { const r = (await store.rpc('get_song', { p_id: id }))[0]; if (r) s = { id: r.id, title: r.title, artist: r.artist, dur: r.dur_ms, par: r.par_ms, bp: r.bp, fp: r.fp, shared: true }; } catch { /* offline */ } }
   if (job !== loadJob) return; const was = cur;
-  try { if (!s || !store.usable(s)) throw 0; cur = { off: 0 }; setTrack(s); } catch { cur = was; note('Diese Strecke ist gerade nicht erreichbar.'); show('menu'); return; }
+  try { if (!s || !store.usable(s)) throw 0; cur = { off: 0 }; setTrack(s); } catch { cur = was; note(s?.bp && s.bp.v < ANALYSIS_VERSION ? 'Diese Strecke stammt aus einer früheren Fassung des Spiels. Öffne den Song als Datei, dann wird sie neu gebaut.' : 'Diese Strecke ist gerade nicht erreichbar.'); show('menu'); return; }
   wantedId = id; openSong();
 }
 
@@ -114,10 +115,10 @@ function drawBoard(ol, best, choose = true) {
 // Wellenform als Karte: Abschnitte getönt, Fortschritt hell
 function drawWave(cv, done, marks) {
   const c = cur, w = cv.clientWidth, h = cv.clientHeight || cv.height, pr = Math.min(2, devicePixelRatio || 1); if (!w) return; if (cv.width !== Math.round(w * pr)) cv.width = Math.round(w * pr); if (cv.height !== Math.round(h * pr)) cv.height = Math.round(h * pr); const g = cv.getContext('2d'); g.setTransform(pr, 0, 0, pr, 0, 0); g.clearRect(0, 0, w, h);
-  const n = Math.floor(w / 4), tr = c.tr; if (!cv._b || cv._b.tr !== tr || cv._b.n !== n) { const a = []; for (let i = 0; i < n; i++) { const s = (i + 0.5) / n * tr.len, k = Math.floor(s / DS), sec = tr.secs.find(q => s < q.s1) || tr.secs.at(-1); a.push([c.viz.wave[world.vizAt(tr.time[k])] / 255, sec.kind === 'refrain', tr.el[k]]); } cv._b = { tr, n, a }; }
-  cv._b.a.forEach(([v, lv, e], i) => { const on = i / n <= done, y = Math.max(3, (h - (marks ? 8 : 22)) * v); g.globalAlpha = on ? 1 : 0.42; g.fillStyle = e ? css(c.pal.acc) : lv ? css(c.pal.rail) : css(c.pal.line); g.fillRect(i * 4, h - y, 3, y); }); g.globalAlpha = 1;
+  const n = Math.floor(w / 4), tr = c.tr; if (!cv._b || cv._b.tr !== tr || cv._b.n !== n) { const a = []; for (let i = 0; i < n; i++) { const s = (i + 0.5) / n * tr.len, k = Math.floor(s / DS), sec = tr.secs.find(q => s < q.s1) || tr.secs.at(-1); a.push([c.viz.wave[world.vizAt(tr.time[k])] / 255, css(ledOf(sec.kind)), tr.el[k]]); } cv._b = { tr, n, a }; }
+  cv._b.a.forEach(([v, lv, e], i) => { const on = i / n <= done, y = Math.max(3, (h - (marks ? 8 : 22)) * v); g.globalAlpha = on ? 1 : 0.42; g.fillStyle = lv; g.fillRect(i * 4, h - y, 3, y); if (e) { g.fillStyle = '#fff'; g.fillRect(i * 4, h - y - 4, 3, 2); } }); g.globalAlpha = 1;
   if (!marks) {        // Songseite: Abschnitte beschriften, wo Platz ist
-    g.font = '650 12px Saira, sans-serif'; g.textBaseline = 'top'; let free = 0; for (const q of tr.secs) { const x = q.s0 / tr.len * w, t = KINDS[q.kind], b = g.measureText(t).width; g.fillStyle = css(c.pal.line); g.globalAlpha = 0.35; if (q.s0 > 0) g.fillRect(x, 0, 1, h); if (x < free || x + b + 5 > w) continue; g.globalAlpha = q.kind === 'refrain' ? 1 : 0.75; if (q.kind === 'refrain') g.fillStyle = css(c.pal.acc); g.fillText(t, x + 5, 0); free = x + b + 12; } g.globalAlpha = 1;
+    g.font = '650 12px Saira, sans-serif'; g.textBaseline = 'top'; let free = 0; for (const q of tr.secs) { const x = q.s0 / tr.len * w, t = KINDS[q.kind], b = g.measureText(t).width; g.fillStyle = '#fff'; g.globalAlpha = 0.35; if (q.s0 > 0) g.fillRect(x, 0, 1, h); if (x < free || x + b + 5 > w) continue; g.globalAlpha = 1; g.fillStyle = css(ledOf(q.kind)); g.fillText(t, x + 5, 0); free = x + b + 6; } g.globalAlpha = 1;
   }
   if (marks) for (const [p, col, big] of marks) { const x = clamp(p, 0, 1) * w; g.fillStyle = col; g.beginPath(); g.moveTo(x - (big ? 8 : 5), h - (big ? 52 : 46)); g.lineTo(x + (big ? 8 : 5), h - (big ? 52 : 46)); g.lineTo(x, h - (big ? 40 : 38)); g.fill(); g.fillRect(x - 1, h - 42, 2, 42); }
 }
@@ -207,7 +208,7 @@ function loop(now) {
   if (race) { car = race.car; if (!paused) raceStep(dt); if (!race) return; mode = race.state === 'end' && race.after ? 'orbit' : 'chase'; for (const g of race.ghosts) { const q = g.at(car.t); world.poseGhost(g.mesh, q, g.at(car.t + 0.08), paused ? 0 : dt); if (Math.abs(q[0] - car.s) < 6 && Math.abs(q[1] - car.x) < 2.2) g.mesh.root.visible = false; if (g.mesh.tag && Math.abs(q[0] - car.s) < 6) g.mesh.tag.visible = false; } }
   else if (attract) { car = attract.car; acc += dt; let n = 0; while (acc >= STEP && n++ < 14) { acc -= STEP; car.step(attract.bot.input(car)); } if (n >= 14) acc = 0; for (const e of car.events) { if (e.type === 'pad') { world.hitPad(e.i); world.burst(car, 'pad'); } if (e.type === 'land') world.burst(car, 'land', 4); } car.events.length = 0; if (car.done && car.s > cur.tr.len + 90) { car.restart(); world.resetRun(); } mode = 'orbit'; } else return;
   if (mode === 'orbit' && innerWidth > 760 && view !== 'load') shift = (view === 'pause' ? 0 : 240);
-  const h = race ? snd.heard() : null, now2 = h === null ? car.fr.time : clamp(h - cur.off, cur.tr.t0, cur.tr.t1), ft = feel(now2), si = Math.max(0, cur.tr.secs.findIndex(q => car.s < q.s1));
+  const h = race ? snd.heard() : null, now2 = h === null ? car.fr.time : clamp(h - cur.off, cur.tr.t0, cur.tr.t1), ft = feel(now2), sq = cur.tr.secs.findIndex(q => car.s < q.s1), si = sq < 0 ? cur.tr.secs.length - 1 : sq;
   if (si !== cur.sec) { cur.sec = si; world.section?.(si); if (race) { const q = cur.tr.secs[si], e = $('h-sec'); e.textContent = KINDS[q.kind]; e.className = ''; void e.offsetWidth; e.className = 'neu ' + q.kind; } }
   const V = cur.viz, vi = world.vizAt(now2) * 12, e = V.wave[vi / 12] / 255, k = 1 - Math.exp(-14 * dt); for (let i = 0; i < 12; i++) lv[i] += (V.land[vi + i] / 255 - lv[i]) * k;
   world.update({ car, dt: paused ? 0.0001 : dt, alpha: acc, pulse: ft.pulse * (0.35 + 0.65 * e), down: ft.down * (0.35 + 0.65 * e), kick: ft.kick, snare: ft.snare, energy: e, levels: lv, sec: si, brake: race?.inp?.brake, mode, shift }); if (race) hud(dt); world.render();

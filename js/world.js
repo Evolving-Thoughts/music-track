@@ -196,9 +196,14 @@ export class World {
     this.car = makeCar(this.pal.car, this.pal.car2); this.group.add(this.car.root); this.wheelA = 0; this.ghosts = [];
     const sg = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); this.shadow = new T.Mesh(sg, new T.ShaderMaterial({ uniforms: { uA: { value: .5 } }, vertexShader: 'varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform float uA;void main(){vec2 q=abs(u);float d=length(pow(q,vec2(3.)));gl_FragColor=vec4(0.,0.,0.,uA*smoothstep(1.,.25,d));}', transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 })); this.shadow.matrixAutoUpdate = false; this.shadow.frustumCulled = false; this.group.add(this.shadow);
   }
-  addGhost(color) { const g = makeCar(color, color, true); g.root.visible = false; this.group.add(g.root); this.ghosts.push(g); return g; }
-  clearGhosts() { for (const g of this.ghosts) this.group.remove(g.root); this.ghosts = []; }
-  poseGhost(g, s, x, h) { const f = this.tmp.g; frame(this.tr, s, f); g.root.visible = Math.abs(s - this.u.uCar.value) < 900; poseCar(g, this.tmp.a.set(f.px + f.bx * x + f.nx * h, f.py + f.by * x + f.ny * h, f.pz + f.bz * x + f.nz * h), this.tmp.b.set(f.tx, f.ty, f.tz), this.tmp.c.set(f.nx, f.ny, f.nz)); }
+  addGhost(color, name) { const g = makeCar(color, color, true); g.root.visible = false; this.group.add(g.root); this.ghosts.push(g); if (name) { g.tag = this.nameTag(name, color); this.group.add(g.tag); } return g; }
+  clearGhosts() { for (const g of this.ghosts) { this.group?.remove(g.root); if (g.tag) { this.group?.remove(g.tag); g.tag.material.map.dispose(); g.tag.material.dispose(); } } this.ghosts = []; }
+  // Namensschild über dem Geist, damit man sieht, gegen wen man fährt
+  nameTag(name, color) {
+    const c = document.createElement('canvas'), g = c.getContext('2d'), font = '750 44px Saira, sans-serif'; g.font = font; const w = Math.ceil(g.measureText(name).width) + 44; c.width = w; c.height = 68; g.font = font; g.fillStyle = '#' + this.pal.road.toString(16).padStart(6, '0'); g.globalAlpha = .82; g.fillRect(0, 0, w, 62); g.globalAlpha = 1; g.fillStyle = '#' + color.toString(16).padStart(6, '0'); g.fillRect(0, 62, w, 6); g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(name, 22, 33);
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const s = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); s.userData.r = w / 68; s.visible = false; return s;
+  }
+  poseGhost(g, s, x, h) { const f = this.tmp.g; frame(this.tr, s, f); g.root.visible = Math.abs(s - this.u.uCar.value) < 900; poseCar(g, this.tmp.a.set(f.px + f.bx * x + f.nx * h, f.py + f.by * x + f.ny * h, f.pz + f.bz * x + f.nz * h), this.tmp.b.set(f.tx, f.ty, f.tz), this.tmp.c.set(f.nx, f.ny, f.nz)); if (g.tag) { const t = g.tag, d = this.cam.position.distanceTo(this.tmp.a), k = .62 * Math.max(1, d / 16); t.visible = g.root.visible && d > 5 && d < 420; t.position.copy(this.tmp.a).addScaledVector(this.tmp.c, 1.5 + k); t.scale.set(k * t.userData.r, k, 1); } }
 
   // ---------- Funken, Lichtspuren, Tempo-Striche ----------
   buildFx() {

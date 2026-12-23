@@ -84,7 +84,7 @@ async function openSong() {
   $('s-need').hidden = has && !c.same && !c.wrong; $('s-need').textContent = !has ? 'Zum Fahren brauchst du den Song als Datei auf diesem Gerät. Jede Fassung derselben Aufnahme passt, zum Beispiel deine eigene MP3.' : c.wrong ? 'Das ist eine andere Aufnahme als in der Herausforderung. Du kannst sie trotzdem fahren, sie hat ihre eigene Bestenliste.' : 'Wiedererkannt: Diese Aufnahme gibt es schon, du fährst auf derselben Strecke wie die anderen.';
   const best = await store.best(s.id); if (cur !== c) return; c.best = best; $('s-medals').replaceChildren(...MEDALS.map(([n, m], i) => { const d = el('div', 'medal' + (best && best.time <= c.medals[i] ? ' got' : '')); d.style.setProperty('--m', m); d.append(n, el('b', '', fmt(c.medals[i], 1))); return d; }));
   picked = new Map(); if (best?.ghost) picked.set('me', { name: 'Dein Rekord', time: best.time, splits: best.splits, ghost: best.ghost }); boardData = []; drawBoard($('s-board'), best); $('s-hint').textContent = 'Bestenliste wird geladen';
-  try { boardData = await store.leaderboard(s.id); if (cur !== c) return; const mine = boardData.findIndex(r => r.player_id === me.id), rival = mine > 0 ? boardData[mine - 1] : mine < 0 ? boardData[0] : null; if (rival) await pick(rival, true); $('s-hint').textContent = boardData.length ? 'Häkchen: Diese Geister fahren mit.' : 'Noch keine Zeit. Leg du die erste vor.'; } catch { $('s-hint').textContent = 'Die gemeinsame Bestenliste ist gerade nicht erreichbar. Deine Zeiten werden gespeichert und später nachgereicht.'; }
+  try { boardData = await store.leaderboard(s.id); if (cur !== c) return; const mine = boardData.findIndex(r => r.player_id === me.id), rival = mine > 0 ? boardData[mine - 1] : mine < 0 ? boardData[0] : null; if (rival) { await pick(rival, true); if (cur === c && race) joinGhosts(); } $('s-hint').textContent = boardData.length ? 'Häkchen: Diese Geister fahren mit.' : 'Noch keine Zeit. Leg du die erste vor.'; } catch { $('s-hint').textContent = 'Die gemeinsame Bestenliste ist gerade nicht erreichbar. Deine Zeiten werden gespeichert und später nachgereicht.'; }
   if (cur === c) drawBoard($('s-board'), best);
 }
 async function pick(r, on) { const k = r.player_id === me.id ? 'me' : r.player_id; if (!on) { picked.delete(k); return; } try { const g = await store.ghostOf(cur.song.id, r.player_id); if (g?.ghost) { while (picked.size >= 4) picked.delete(picked.keys().next().value); picked.set(k, { name: k === 'me' ? 'Dein Rekord' : g.name, time: g.time_ms / 1000, splits: g.splits.map(x => x / 1000), ghost: g.ghost }); } } catch { /* ohne Geist fahren */ } }
@@ -110,9 +110,15 @@ function openGhost(g) { try { const u = b64dec(g.ghost), v = new DataView(u.buff
 const keys = { left: 0, right: 0, gas: 0, brake: 0, drift: 0 };
 function startRace() {
   if (!cur?.wav) { $('file').click(); return; } snd.unlock(); attract = null; $('settings').open && $('settings').close();
-  world.clearGhosts(); const G = [...picked.values()].map(openGhost).filter(Boolean); G.forEach((g, i) => { g.mesh = world.addGhost([cur.pal.line, cur.pal.acc, cur.pal.cap, cur.pal.rail][i % 4]); g.col = css([cur.pal.line, cur.pal.acc, cur.pal.cap, cur.pal.rail][i % 4]); });
-  const ref = G.find(g => g.name === 'Dein Rekord') || G[0]; race = { car: new Car(cur.tr), ghosts: G, ref, rec: [], state: 'count', count: 3, wait: 0.35, beat: clamp(60 / cur.tr.bpm, 0.36, 0.62), paused: false }; acc = 0; world.resetRun(); world.camDir.set(cur.tr.tx[3], cur.tr.ty[3], cur.tr.tz[3]); world.camUp.set(0, 1, 0);
+  world.clearGhosts();
+  race = { car: new Car(cur.tr), ghosts: [], ref: null, rec: [], state: 'count', count: 3, wait: 0.35, beat: clamp(60 / cur.tr.bpm, 0.36, 0.62), paused: false }; joinGhosts(); acc = 0; world.resetRun(); world.camDir.set(cur.tr.tx[3], cur.tr.ty[3], cur.tr.tz[3]); world.camUp.set(0, 1, 0);
   snd.cue(cur.tr.t0 + cur.off); $('h-song').textContent = cur.song.title; $('h-sec').textContent = ''; $('h-combo').textContent = $('h-combot').textContent = ''; $('h-lead').textContent = ''; $('h-count').textContent = ''; $('h-cp').className = $('h-msg').className = ''; show('race'); $('view').focus?.(); if (document.activeElement !== document.body) document.activeElement?.blur();
+}
+// Geister einsteigen lassen. Lädt die Bestenliste noch, kommen sie kurz nach dem Start dazu.
+function joinGhosts() {
+  const r = race; if (!r || r.state === 'end') return; const cols = [cur.pal.line, cur.pal.acc, cur.pal.cap, cur.pal.rail];
+  for (const [k, p] of picked) { if (r.ghosts.some(g => g.key === k)) continue; const g = openGhost(p), c = cols[r.ghosts.length % 4]; if (!g) continue; g.key = k; g.mesh = world.addGhost(c, p.name); g.col = css(c); r.ghosts.push(g); }
+  r.ref = r.ghosts.find(g => g.key === 'me') || r.ghosts[0];
 }
 function stopRace() { if (race) { race = null; snd.pause(); world.clearGhosts(); } }
 function pauseRace(on) { if (!race || race.state === 'end') return; race.paused = on; if (on) { snd.pause(); show('pause'); } else { show('race'); if (race.state === 'go') snd.resume(); last = 0; } }
@@ -168,7 +174,7 @@ function pulseAt(s) { const B = cur.tr.beats; if (beatI >= B.length - 1 || B[bea
 function loop(now) {
   requestAnimationFrame(loop); if (!cur?.tr) return; const raw = last ? (now - last) / 1000 : 0.016; last = now; const dt = clamp(raw, 0.001, 0.1); readPad();
   let car, mode, shift = 0; const paused = race?.paused;
-  if (race) { car = race.car; if (!paused) raceStep(dt); if (!race) return; mode = race.state === 'end' && race.after ? 'orbit' : 'chase'; for (const g of race.ghosts) { const q = g.at(car.t); world.poseGhost(g.mesh, q[0], q[1], q[2]); if (Math.abs(q[0] - car.s) < 6 && Math.abs(q[1] - car.x) < 2.2) g.mesh.root.visible = false; } }
+  if (race) { car = race.car; if (!paused) raceStep(dt); if (!race) return; mode = race.state === 'end' && race.after ? 'orbit' : 'chase'; for (const g of race.ghosts) { const q = g.at(car.t); world.poseGhost(g.mesh, q[0], q[1], q[2]); if (Math.abs(q[0] - car.s) < 6 && Math.abs(q[1] - car.x) < 2.2) g.mesh.root.visible = false; if (g.mesh.tag && Math.abs(q[0] - car.s) < 6) g.mesh.tag.visible = false; } }
   else if (attract) { car = attract.car; acc += dt; let n = 0; while (acc >= STEP && n++ < 14) { acc -= STEP; car.step(attract.bot.input(car)); } if (n >= 14) acc = 0; for (const e of car.events) { if (e.type === 'pad') { world.hitPad(e.i); world.burst(car, 'pad'); } if (e.type === 'land') world.burst(car, 'land', 4); } car.events.length = 0; if (car.done && car.s > cur.tr.len + 90) { car.restart(); world.resetRun(); } mode = 'orbit'; } else return;
   if (mode === 'orbit' && innerWidth > 760 && view !== 'load') shift = (view === 'pause' ? 0 : 240);
   const V = cur.viz, vi = world.vizAt(car.fr.time) * 12, e = V.wave[vi / 12] / 255, k = 1 - Math.exp(-14 * dt); for (let i = 0; i < 12; i++) lv[i] += (V.land[vi + i] / 255 - lv[i]) * k;

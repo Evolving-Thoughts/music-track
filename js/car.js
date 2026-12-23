@@ -16,10 +16,17 @@ function loft(secs, n = 20) {
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 
-export function makeCar(color, accent, ghost = false) {
+// Startnummer: das Tempo des Songs in Schlägen pro Minute
+function plate(nr, bg, ink) {
+  const c = document.createElement('canvas'), t = new T.CanvasTexture(c); c.width = 256; c.height = 128; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+  const draw = () => { const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, 256, 128); g.fillStyle = ink; g.font = 'italic 900 118px Saira, "Arial Narrow", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(nr, 124, 70, 236); t.needsUpdate = true; };
+  draw(); document.fonts?.load('italic 900 80px Saira').then(draw).catch(() => {}); return t;
+}
+
+export function makeCar(color, accent, ghost = false, nr = '') {
   const root = new T.Group(), body = new T.Group(); root.add(body);
   const mat = (c, o = {}) => ghost ? new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.26, depthWrite: false }) : new T.MeshPhongMaterial({ color: c, shininess: 90, specular: 0x8899aa, ...o });
-  const paint = mat(color), dark = mat(0x15171c, { shininess: 30, specular: 0x333333 }), acc = mat(accent), glass = mat(0x0b1622, { shininess: 200, specular: 0xffffff }), rim = mat(0xd8dde4), tyre = mat(0x101114, { shininess: 8, specular: 0x222222 });
+  const soft = c => new T.Color(c).multiplyScalar(.84), paint = mat(soft(color), { specular: 0x566470 }), dark = mat(0x15171c, { shininess: 30, specular: 0x333333 }), acc = mat(soft(accent), { specular: 0x3c4650 }), glass = mat(0x0b1622, { shininess: 200, specular: 0xffffff }), rim = mat(0xd8dde4), tyre = mat(0x101114, { shininess: 8, specular: 0x222222 });
   const add = (g, m, x = 0, y = 0, z = 0, p = body) => { const q = new T.Mesh(g, m); q.position.set(x, y, z); p.add(q); return q; };
   // vorn ist -z
   add(loft([[-2.55, .1, .24, .36, 2.4], [-2.3, .2, .2, .42, 2.6], [-1.6, .3, .18, .54, 2.8], [-.8, .42, .16, .72, 3], [-.1, .52, .16, .8, 3], [.7, .55, .17, .86, 2.8], [1.5, .42, .2, .8, 2.6], [2.15, .24, .28, .62, 2.4]]), paint);
@@ -35,6 +42,12 @@ export function makeCar(color, accent, ghost = false) {
   add(new T.BoxGeometry(1.95, .045, .42), paint, 0, .2, -2.38); add(new T.BoxGeometry(1.9, .035, .16), acc, 0, .28, -2.2);
   for (const s of [-1, 1]) { add(new T.BoxGeometry(.05, .24, .56), acc, s * .98, .28, -2.32); add(new T.BoxGeometry(.05, .62, .72), dark, s * .86, .98, 2.05); add(new T.BoxGeometry(.05, .5, .1), dark, s * .3, .85, 1.95); }
   const wing = add(new T.BoxGeometry(1.76, .05, .46), paint, 0, 1.2, 2.02); wing.rotation.x = .16; add(new T.BoxGeometry(1.76, .04, .16), acc, 0, 1.31, 2.26).rotation.x = .4;
+  if (!ghost) { // Lackierung: Mittelstreifen und Startnummern
+    const st = (a, b, w) => { const S = [[-2.3, .42], [-1.6, .54], [-.8, .72], [-.1, .8], [.7, .86], [1.5, .8], [2.15, .62]].filter(q => q[0] >= a && q[0] <= b); add(loft(S.map(([z, y]) => [z, w, y - .06, y + .014, 5]), 12), acc); }; st(-2.3, -.8, .1); st(.7, 2.15, .13);
+    for (const s of [-1, 1]) add(loft([[-.25, .035, .5, .612, 5], [.4, .04, .5, .652, 5], [1.1, .035, .45, .572, 5]], 10), acc, s * .8);
+    if (nr) { const hex = c => '#' + new T.Color(c).getHexString(), m = new T.MeshPhongMaterial({ map: plate(nr, hex(accent), hex(color)), shininess: 40, specular: 0x333333 }), q = (w, h, x, y, z, rx, ry) => { const a = add(new T.PlaneGeometry(w, h), m, x, y, z); a.rotation.set(rx, ry, 0, 'YXZ'); return a; };
+      q(.84, .40, 0, 1.232, 2.012, -Math.PI / 2 + .16, 0); for (const s of [-1, 1]) q(.56, .34, s * .889, 1.02, 2.05, 0, s * Math.PI / 2); }
+  }
   // Räder
   const wheels = [], wg = (r, w) => { const p = [[r * .55, -w / 2], [r * .9, -w / 2], [r, -w * .36], [r, w * .36], [r * .9, w / 2], [r * .55, w / 2]].map(q => new T.Vector2(q[0], q[1])); const g = new T.LatheGeometry(p, 24); g.rotateZ(Math.PI / 2); return g; };
   for (const [x, z, r, w, front] of [[-.92, -1.55, .38, .36, 1], [.92, -1.55, .38, .36, 1], [-.95, 1.35, .44, .5, 0], [.95, 1.35, .44, .5, 0]]) {
@@ -46,7 +59,7 @@ export function makeCar(color, accent, ghost = false) {
   // Lichter und Auspuff
   const glow = c => new T.MeshBasicMaterial({ color: c, transparent: ghost, opacity: ghost ? .4 : 1 });
   const brake = new T.Mesh(new T.BoxGeometry(.34, .07, .04), glow(0xff2a2a)); brake.position.set(0, .56, 2.18); body.add(brake);
-  const flames = []; if (!ghost) for (const s of [-1, 1]) { const g = new T.ConeGeometry(.13, 1, 12, 1, true); g.translate(0, .5, 0); g.rotateX(Math.PI / 2); const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .9, blending: T.AdditiveBlending, depthWrite: false })); m.position.set(s * .2, .42, 2.1); body.add(m); flames.push(m); }
+  const flames = []; if (!ghost) for (const s of [-1, 1]) { const g = new T.ConeGeometry(.13, 1, 12, 4, true); g.translate(0, .5, 0); g.setAttribute('color', new T.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, (_, i) => { const y = g.attributes.position.getY(i); return [1 - y * .9, (1 - y) ** 1.5 * .9, (1 - y) ** 3 * .8]; }).flat(), 3)); g.rotateX(Math.PI / 2); const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: .75, blending: T.AdditiveBlending, depthWrite: false })); m.position.set(s * .2, .42, 2.1); body.add(m); flames.push(m); }
   return { root, body, wheels, brake, flames, paint, acc };
 }
 

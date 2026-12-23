@@ -18,6 +18,7 @@ Ein Rennspiel im Browser. Du wirfst einen Song hinein, das Spiel hört ihn sich 
 | Helle Stellen | Fassrollen |
 | Akkordwechsel | Steilkurven |
 | Harter Rhythmus | Sprünge |
+| Die Eins in lauten Teilen | Sperren vom Rand her. Die Pfeile zeigen auf die freie Seite |
 | Tonart und Stimmung | Farben und Tageszeit |
 
 Die Musik folgt dem Auto: Wer schneller fährt als geplant, hört den Song etwas schneller, die Tonhöhe bleibt gleich. Wer im Takt bleibt, kommt genau mit dem Song ins Ziel.
@@ -28,8 +29,9 @@ Die Musik folgt dem Auto: Wer schneller fährt als geplant, hört den Song etwas
 | --- | --- |
 | W oder Pfeil hoch | Gas |
 | A, D oder Pfeile | Lenken |
-| S oder Pfeil runter | Bremsen |
-| Leertaste | Driften, beim Loslassen gibt es Schub |
+| S oder Pfeil runter | Bremsen, im Stand rückwärts |
+| Gas, Lenken und kurz Bremse (oder Leertaste) | Driften, solange du lenkst. Ein langer, sauberer Drift gibt beim Loslassen Schub |
+| Bremse im Flug | Stellt das Auto gerade, damit es auf allen vier Rädern landet |
 | R | zurück zum letzten Checkpoint |
 | Rücktaste oder Entf | Rennen neu starten |
 | C | Kamera wechseln |

@@ -30,7 +30,7 @@ const note = t => { $('note').textContent = t || ''; $('note').hidden = !t; };
 // ---------- Strecke aufbauen ----------
 function setTrack(song, viz) {
   const tr = buildTrack(song.bp), pal = paletteFor(tr); if (!viz) viz = plainViz(song.bp); tint(pal); world.build(tr, viz, pal); const s = cur = { ...cur, song, tr, viz, pal, dur: tr.t1 - tr.t0 };
-  if (!song.par) { const r = simulate(tr); song.par = Math.round((r.done ? r.time : s.dur * 0.92) * 10) / 10 * 1000 | 0; }
+  { const r = simulate(tr); song.par = Math.round((r.done ? r.time : s.dur * 0.92) * 10) / 10 * 1000 | 0; }
   s.par = song.par / 1000; s.medals = [s.par, Math.min(s.par * 1.035, s.dur * 0.985), Math.max(s.dur, s.par * 1.05), Math.max(s.dur * 1.1, s.par * 1.16)];
   attract = { car: new Car(tr), bot: new Bot(tr) }; attract.car.place(tr.len * 0.1, 40); acc = 0; return s;
 }
@@ -147,11 +147,15 @@ function onEvent(e, car) {
   if (e.type === 'pad') { world.hitPad(e.i); world.burst(car, 'pad'); const p = tr.pads[e.i]; snd.tone(snd.note(tr.key, tr.mode, 5 + Math.round(clamp(p.x / 9, -1, 1) * 4 + 1)), 0.3, 0.085, 'triangle'); }
   if (e.type === 'miss' && e.combo > 7) pop('h-msg', `Serie vorbei: ${e.combo} Noten`);
   if (e.type === 'strip') { world.burst(car, 'boost'); snd.hiss(0.7, 0.3, 300, 3200, 0.8); }
-  if (e.type === 'land') { world.burst(car, 'land', e.imp); world.shake = Math.min(1.4, e.imp / 13) * (calm ? 0 : 1); world.bob = Math.min(0.2, e.imp * 0.014); snd.filter(false, 0.015); snd.tone(95, 0.22, Math.min(0.5, 0.1 + e.imp * 0.02), 'sine', 0.45); if (e.good) { pop('h-msg', e.air > 1.7 ? `Weltklasse-Landung, ${num(e.air)} s Flug` : 'Saubere Landung', 'good'); world.burst(car, 'boost'); } }
-  if (e.type === 'rail') { world.burst(car, 'rail', e.v); world.shake = Math.max(world.shake, Math.min(0.9, e.v / 18) * (calm ? 0 : 1)); snd.hiss(0.16, Math.min(0.5, 0.1 + e.v * 0.02), 2600, 900, 1.4); }
-  if (e.type === 'block') { world.blockGone.array[e.i] = 1; world.blockGone.needsUpdate = true; world.burst(car, 'block'); world.shake = calm ? 0 : 1.2; snd.hiss(0.35, 0.6, 1400, 160, 0.7); snd.tone(120, 0.3, 0.4, 'square', 0.4); pop('h-msg', 'Block erwischt', 'bad'); }
-  if (e.type === 'driftboost') { world.burst(car, 'boost'); snd.hiss(0.5, 0.22, 500, 2600, 0.9); pop('h-msg', 'Drift-Schub', 'good'); }
-  if (e.type === 'respawn') { $('flash').className = ''; void $('flash').offsetWidth; $('flash').className = 'fl'; world.camDir.set(car.fx, car.fy, car.fz); world.camUp.set(car.nx, car.ny, car.nz); world.trailReset = true; world.blockGone.array.fill(0); world.blockGone.needsUpdate = true; for (let i = car.pad; i < tr.pads.length; i++) world.padHit.array[i] = -1; world.padHit.needsUpdate = true; if (r.state === 'go') { snd.jump(car.fr.time + cur.off); snd.filter(false, 0.01); } }
+  if (e.type === 'land') {
+    world.burst(car, 'land', e.imp); world.shake = Math.max(world.shake, Math.min(1.3, e.imp / 15) * (calm ? 0 : 1)); world.kick = Math.min(3.4, 0.5 + e.imp * 0.17); snd.filter(false, 0.015); snd.tone(95, 0.22, Math.min(0.5, 0.1 + e.imp * 0.02), 'sine', 0.45); if (Math.abs(e.yaw) > 0.16) snd.hiss(0.3, 0.25, 1500, 700, 1.6);
+    if (e.good) { pop('h-msg', e.perfect ? 'Perfekte Landung' : 'Saubere Landung', 'good'); world.burst(car, 'boost'); } else if (e.real && e.loss > 2) pop('h-msg', Math.abs(e.yaw) > 0.25 ? 'Schief gelandet' : 'Harte Landung', 'bad');
+  }
+  if (e.type === 'rail') { world.burst(car, 'rail', e.v); world.shake = Math.max(world.shake, Math.min(1.1, e.v / 20) * (calm ? 0 : 1)); snd.hiss(0.16, Math.min(0.5, 0.1 + e.v * 0.02), 2600, 900, 1.4); if (e.v > 14) snd.tone(90, 0.2, Math.min(0.5, e.v * 0.012), 'square', 0.4); }
+  if (e.type === 'block') { world.burst(car, 'block', e.v); world.nod = -Math.min(1.2, e.v * 0.03); world.shake = calm ? 0 : Math.min(1.6, 0.3 + e.v / 30); snd.hiss(0.35, Math.min(0.65, 0.15 + e.v * 0.012), 1400, 160, 0.7); snd.tone(75, 0.35, Math.min(0.6, 0.15 + e.v * 0.01), 'square', 0.35); }
+  if (e.type === 'slide') snd.hiss(0.35, 0.16, 1700, 1100, 2.2);
+  if (e.type === 'driftboost') { world.burst(car, 'boost'); snd.hiss(0.5, 0.22, 500, 2600, 0.9); pop('h-msg', e.time > 1.3 ? 'Starker Drift' : 'Drift-Schub', 'good'); }
+  if (e.type === 'respawn') { $('flash').className = ''; void $('flash').offsetWidth; $('flash').className = 'fl'; world.camDir.set(car.fx, car.fy, car.fz); world.camUp.set(car.nx, car.ny, car.nz); world.trailReset = true; world.skL = [null, null]; for (let i = car.pad; i < tr.pads.length; i++) world.padHit.array[i] = -1; world.padHit.needsUpdate = true; if (r.state === 'go') { snd.jump(car.fr.time + cur.off); snd.filter(false, 0.01); } }
   if (e.type === 'cp') { world.passGate(e.n - 1); snd.tone(snd.note(tr.key, tr.mode, 7), 0.25, 0.14, 'triangle'); snd.tone(snd.note(tr.key, tr.mode, 9), 0.4, 0.14, 'triangle', 1, 0.09); const ref = r.ref?.splits?.[e.n - 1], d = ref ? e.t - ref : e.t - (frame(tr, tr.cps[e.n - 1], {}).time - tr.t0); pop('h-cp', (d >= 0 ? '+' : '−') + num(Math.abs(d), 2), d <= 0 ? 'good' : 'bad'); }
   if (e.type === 'finish') finish(e.t);
 }
@@ -173,6 +177,7 @@ $('e-name').onsubmit = async e => { e.preventDefault(); const n = $('e-n').value
 let hudT = 0;
 function hud(dt) {
   const r = race, car = r.car, tr = cur.tr; if (r.state === 'end' && r.after) return; $('h-time').textContent = fmt(car.done ? car.time : car.t); $('h-kmh').textContent = Math.round(car.speed * 3.6); hudT += dt; if (hudT < 0.1) return; hudT = 0;
+  if (car.stuckT > 0.7 && !r.stuck && r.state === 'go') { r.stuck = true; pop('h-msg', touchOn ? 'Bremse halten: rückwärts' : 'S halten: rückwärts, R: letzter Checkpoint', 'hint'); } else if (!car.stuckT) r.stuck = false;
   const lead = car.fr.time - tr.t0 - car.t; if (car.t > 2) { $('h-lead').textContent = `${num(Math.abs(lead))} s ${lead >= 0 ? 'vor' : 'hinter'} dem Song`; $('h-lead').className = lead >= 0 ? 'good' : 'bad'; }
   $('h-combo').textContent = car.combo > 1 ? car.combo : ''; $('h-combot').textContent = car.combo > 1 ? 'Noten in Folge' : ''; const e = tr.elems.find(q => car.s > q.s0 - car.speed * 1.4 && car.s < q.s1); $('h-sec').textContent = e ? ELEM_NAMES[e.type] : '';
   drawWave($('h-wave'), car.s / tr.len, [...r.ghosts.map(g => [g.at(car.t)[0] / tr.len, g.col]), [songPos(car.t) / tr.len, css(cur.pal.cap)], [car.s / tr.len, '#ffffff', 1]]);
@@ -185,7 +190,7 @@ function pulseAt(s) { const B = cur.tr.beats; if (beatI >= B.length - 1 || B[bea
 function loop(now) {
   requestAnimationFrame(loop); if (!cur?.tr) return; const raw = last ? (now - last) / 1000 : 0.016; last = now; const dt = clamp(raw, 0.001, 0.1); readPad();
   let car, mode, shift = 0; const paused = race?.paused;
-  if (race) { car = race.car; if (!paused) raceStep(dt); if (!race) return; mode = race.state === 'end' && race.after ? 'orbit' : 'chase'; for (const g of race.ghosts) { const q = g.at(car.t); world.poseGhost(g.mesh, q[0], q[1], q[2]); if (Math.abs(q[0] - car.s) < 6 && Math.abs(q[1] - car.x) < 2.2) g.mesh.root.visible = false; if (g.mesh.tag && Math.abs(q[0] - car.s) < 6) g.mesh.tag.visible = false; } }
+  if (race) { car = race.car; if (!paused) raceStep(dt); if (!race) return; mode = race.state === 'end' && race.after ? 'orbit' : 'chase'; for (const g of race.ghosts) { const q = g.at(car.t); world.poseGhost(g.mesh, q, g.at(car.t + 0.08), paused ? 0 : dt); if (Math.abs(q[0] - car.s) < 6 && Math.abs(q[1] - car.x) < 2.2) g.mesh.root.visible = false; if (g.mesh.tag && Math.abs(q[0] - car.s) < 6) g.mesh.tag.visible = false; } }
   else if (attract) { car = attract.car; acc += dt; let n = 0; while (acc >= STEP && n++ < 14) { acc -= STEP; car.step(attract.bot.input(car)); } if (n >= 14) acc = 0; for (const e of car.events) { if (e.type === 'pad') { world.hitPad(e.i); world.burst(car, 'pad'); } if (e.type === 'land') world.burst(car, 'land', 4); } car.events.length = 0; if (car.done && car.s > cur.tr.len + 90) { car.restart(); world.resetRun(); } mode = 'orbit'; } else return;
   if (mode === 'orbit' && innerWidth > 760 && view !== 'load') shift = (view === 'pause' ? 0 : 240);
   const V = cur.viz, vi = world.vizAt(car.fr.time) * 12, e = V.wave[vi / 12] / 255, k = 1 - Math.exp(-14 * dt); for (let i = 0; i < 12; i++) lv[i] += (V.land[vi + i] / 255 - lv[i]) * k;
@@ -196,7 +201,7 @@ function loop(now) {
 
 // ---------- Eingabe ----------
 const MAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', Space: 'drift', ShiftLeft: 'drift' };
-$('keys').innerHTML = [['W oder Pfeil hoch', 'Gas'], ['A, D oder Pfeile', 'Lenken'], ['S oder Pfeil runter', 'Bremsen'], ['Leertaste', 'Driften, beim Loslassen gibt es Schub'], ['R', 'Zurück zum letzten Checkpoint'], ['Entf oder Rücktaste', 'Rennen neu starten'], ['C', 'Kamera wechseln'], ['F', 'Vollbild'], ['Esc', 'Pause']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+$('keys').innerHTML = [['W oder Pfeil hoch', 'Gas'], ['A, D oder Pfeile', 'Lenken'], ['S oder Pfeil runter', 'Bremsen, im Stand rückwärts'], ['Gas, Lenken und kurz Bremse', 'Driften, solange du lenkst'], ['Bremse im Flug', 'Auto gerade stellen'], ['R', 'Zurück zum letzten Checkpoint'], ['Entf oder Rücktaste', 'Rennen neu starten'], ['C', 'Kamera wechseln'], ['F', 'Vollbild'], ['Esc', 'Pause']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
 addEventListener('keydown', e => {
   if (e.target.matches?.('input:not([type=checkbox],[type=range],[type=file]),select') || $('settings').open) return; const k = MAP[e.code];
   if (view === 'race' && race) { if (k) { keys[k] = 1; e.preventDefault(); return; } if (e.repeat) return; if (e.code === 'KeyR' || e.code === 'Enter') { if (race.state === 'go' && !race.car.done) race.car.respawn(); e.preventDefault(); } else if (e.code === 'Backspace' || e.code === 'Delete') { e.preventDefault(); startRace(); } else if (e.code === 'Escape' || e.code === 'KeyP') pauseRace(true); else if (e.code === 'KeyC') { world.camMode = (world.camMode + 1) % 3; prefs.set('cam', world.camMode); } else if (e.code === 'KeyF') full(); return; }

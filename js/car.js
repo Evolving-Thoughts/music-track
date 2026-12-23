@@ -1,5 +1,7 @@
 // Das Auto: ein flacher Renner mit freistehenden Rädern, komplett aus Kurven gebaut.
 import * as T from '../vendor/three.min.js';
+import { roadAt } from './road.js';
+import { clamp } from './dmath.js';
 
 // Haut über eine Reihe von Querschnitten ziehen: [z, halbe Breite, unten, oben, Rundung]
 function loft(secs, n = 20) {
@@ -36,10 +38,10 @@ export function makeCar(color, accent, ghost = false) {
   // Räder
   const wheels = [], wg = (r, w) => { const p = [[r * .55, -w / 2], [r * .9, -w / 2], [r, -w * .36], [r, w * .36], [r * .9, w / 2], [r * .55, w / 2]].map(q => new T.Vector2(q[0], q[1])); const g = new T.LatheGeometry(p, 24); g.rotateZ(Math.PI / 2); return g; };
   for (const [x, z, r, w, front] of [[-.92, -1.55, .38, .36, 1], [.92, -1.55, .38, .36, 1], [-.95, 1.35, .44, .5, 0], [.95, 1.35, .44, .5, 0]]) {
-    const st = new T.Group(); st.position.set(x, r, z); body.add(st); const sp = new T.Group(); st.add(sp); sp.add(new T.Mesh(wg(r, w), tyre));
+    const st = new T.Group(); st.position.set(x, r, z); root.add(st); const sp = new T.Group(); st.add(sp); sp.add(new T.Mesh(wg(r, w), tyre));
     const cg = new T.CylinderGeometry(r * .56, r * .56, w * .8, 20); cg.rotateZ(Math.PI / 2); sp.add(new T.Mesh(cg, dark));
     for (let i = 0; i < 5; i++) { const b = new T.Mesh(new T.BoxGeometry(w * .86, r * 1.02, .07), rim); b.rotation.x = i / 5 * Math.PI; sp.add(b); }
-    wheels.push({ st, sp, r, front }); if (front) { const arm = new T.Mesh(new T.BoxGeometry(.7, .04, .05), dark); arm.position.set(-Math.sign(x) * .38, .02, .06); st.add(arm); }
+    wheels.push({ st, sp, r, front, x, z, y: 0 }); if (front) { const arm = new T.Mesh(new T.BoxGeometry(.7, .04, .05), dark); arm.position.set(-Math.sign(x) * .38, .02, .06); st.add(arm); }
   }
   // Lichter und Auspuff
   const glow = c => new T.MeshBasicMaterial({ color: c, transparent: ghost, opacity: ghost ? .4 : 1 });
@@ -48,7 +50,37 @@ export function makeCar(color, accent, ghost = false) {
   return { root, body, wheels, brake, flames, paint, acc };
 }
 
-const X = new T.Vector3(), Y = new T.Vector3(), Z = new T.Vector3(), M = new T.Matrix4();
-export function poseCar(car, p, f, n) {     // Position, Blickrichtung, oben
-  Z.set(-f.x, -f.y, -f.z).normalize(); X.crossVectors(n, Z).normalize(); Y.crossVectors(Z, X); M.makeBasis(X, Y, Z); car.root.quaternion.setFromRotationMatrix(M); car.root.position.copy(p);
+// ---------- Lage des Autos ----------
+const X = new T.Vector3(), Y = new T.Vector3(), Z = new T.Vector3(), P = new T.Vector3(), Q = new T.Vector3(), M = new T.Matrix4(), qt = new T.Quaternion(), I = new T.Quaternion(), R = {}, H = [0, 0, 0, 0];
+const basis = (f, n) => { Z.copy(f).negate().normalize(); X.crossVectors(n, Z).normalize(); Y.crossVectors(Z, X); };
+const TIPS = [[-.9, .18, -2.55], [.9, .18, -2.55], [-.8, .14, 1.85], [.8, .14, 1.85]];     // Flügel und Boden dürfen auch nicht eintauchen
+// Setzt die vier Räder auf die gezeichnete Fahrbahn. In der Luft folgt das Auto seiner Flugbahn, taucht aber nirgends ein.
+// tr: Strecke, p: Ort, f: Blick, n: oben, s: Streckenmeter, ground: am Boden, dt: Zeit seit dem letzten Bild
+export function poseCar(car, tr, p, f, n, s, ground, dt) {
+  const rig = car.rig ||= { ground: null, off: new T.Quaternion(), last: new T.Quaternion(), s: -99 }, W = car.wheels, root = car.root; basis(f, n); P.copy(p);
+  const at = (x, y, z) => { Q.copy(P).addScaledVector(X, x).addScaledVector(Y, y).addScaledVector(Z, z); roadAt(tr, Q.x, Q.y, Q.z, s - z, R); return R; };
+  if (ground) {
+    let ok = 0; W.forEach((w, i) => { const r = at(w.x, 0, w.z); H[i] = r.ok && Math.abs(r.h) < .9 ? (ok++, r.h) : 0; });
+    if (ok > 1) {           // Ebene durch die Aufstandspunkte
+      const F = (H[0] + H[1]) / 2, B = (H[2] + H[3]) / 2, k = (F - B) / (W[2].z - W[0].z), l = ((H[1] + H[3]) - (H[0] + H[2])) / 2 / 1.87; P.addScaledVector(Y, -(B + k * W[2].z));
+      X.addScaledVector(Y, -l); Z.addScaledVector(Y, k); X.normalize(); Z.addScaledVector(X, -Z.dot(X)).normalize(); Y.crossVectors(Z, X);
+    }
+  }
+  qt.setFromRotationMatrix(M.makeBasis(X, Y, Z));
+  // Beim Abheben und Aufsetzen kippt das Auto weich in die neue Lage statt zu springen
+  if (rig.ground !== null && Math.abs(s - rig.s) < 12) { if (rig.ground !== ground) rig.off.copy(rig.last).multiply(Q4.copy(qt).invert()); } else rig.off.identity();
+  rig.off.slerp(I, 1 - Math.exp(-13 * dt)); qt.premultiply(rig.off); rig.ground = ground; rig.s = s; rig.last.copy(qt); X.set(1, 0, 0).applyQuaternion(qt); Y.set(0, 1, 0).applyQuaternion(qt); Z.set(0, 0, 1).applyQuaternion(qt);
+  // Nichts darf unter der Fahrbahn liegen
+  let up = 0; W.forEach((w, i) => { const r = at(w.x, 0, w.z); H[i] = r.ok && r.h > -1.6 && r.h < .5 ? r.h : .5; if (H[i] < -up) up = -H[i]; }); const rest = ground ? Math.min(up, .06) : 0;
+  const tip = TIPS.map(([x, y, z]) => { const r = at(x, y, z), h = r.ok && r.h > -1.6 ? r.h : 1; if (.02 - h > up - rest) up = .02 - h + rest; return h; }); rig.front = Math.min(tip[0], tip[1]) + up - rest; rig.rear = Math.min(tip[2], tip[3]) + up - rest;
+  P.addScaledVector(Y, up - rest); W.forEach((w, i) => { const y = ground ? clamp(-(H[i] + up - rest), -.1, .1) : Math.max(-.1, -(H[i] + up)); w.y += (y - w.y) * (y > w.y ? 1 : 1 - Math.exp(-22 * dt)); w.st.position.y = w.r + w.y; });
+  root.quaternion.copy(qt); root.position.copy(P);
+}
+const Q4 = new T.Quaternion();
+// Karosserie auf Federn: taucht bei Landungen ein, nickt beim Bremsen, neigt sich in Kurven. Der Boden bleibt über der Straße.
+export function springBody(car, o, dt) {
+  const b = car.spring ||= { y: 0, vy: 0, p: 0, vp: 0, r: 0, vr: 0 }; b.vy -= o.kick || 0; b.vp += o.nod || 0;
+  for (let left = Math.min(dt, .05); left > 0; left -= .008) { const h = Math.min(left, .008); for (const [x, v, t] of [['y', 'vy', o.lift || 0], ['p', 'vp', o.pitch || 0], ['r', 'vr', o.roll || 0]]) { b[v] += ((t - b[x]) * 230 - b[v] * 19) * h; b[x] += b[v] * h; } }
+  b.p = clamp(b.p, -.07, .07); b.r = clamp(b.r, -.1, .1); const low = .025 - Math.min((car.rig?.front ?? .18) - 2.6 * Math.max(0, -b.p) - .95 * Math.abs(b.r), (car.rig?.rear ?? .14) - 1.9 * Math.max(0, b.p) - .85 * Math.abs(b.r)); if (b.y < low) { b.y = low; if (b.vy < 0) b.vy *= -.2; } if (b.y > .16) { b.y = .16; b.vy = Math.min(0, b.vy); }
+  car.body.position.y = b.y; car.body.rotation.set(b.p, 0, b.r);
 }

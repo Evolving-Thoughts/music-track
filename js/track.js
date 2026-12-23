@@ -311,14 +311,14 @@ function placePads(tr, bp, { first, nBeats, meter, phase, cum, SUB, med }) {
       pads.push({ s, x, big: down ? 1 : 0 }); lx = x; ls = s;
     }
   }
-  // Blöcke: nur in lauten Teilen auf der Eins, immer auf der Seite, auf der keine Noten liegen
+  // Blöcke: nur in lauten Teilen auf der Eins, immer auf der Seite, auf der keine Noten liegen. Man muss ihnen ausweichen
   tr.beats.forEach((bt, i) => {
     if (!bt.down) return; const sec = secAt(bt.s), k = Math.round(bt.s / DS); if (sec.level < 2 || (i / meter | 0) % (sec.level === 3 ? 2 : 4) || k < 200 || k > tr.n - 200 || bt.s > tr.len - 150) return;
     for (let q = -45; q < 12; q++) { const c = clamp(k + q, 0, tr.n - 1); if (tr.el[c] || tr.air[c] || tr.gap[c] || tr.w[c] < 17) return; }
     if (Math.abs(tr.a[k]) > 24) return;
     const near = pads.filter(p => Math.abs(p.s - bt.s) < 60), W = tr.w[k] / 2; if (!near.length) return;
     const mn = Math.min(...near.map(p => p.x)), mxx = Math.max(...near.map(p => p.x)), rs = W - mxx, ls2 = mn + W, side = rs > ls2 ? 1 : -1, free = Math.max(rs, ls2) - 4.2; if (free < 3) return;
-    const cnt = Math.min(3, Math.floor(free / 2.6)); for (let c = 0; c < cnt; c++) blocks.push({ s: bt.s, x: side * (W - 1.5 - c * 2.6), h: 1.6 + (cnt - c) * 0.9 });
+    const wide = Math.min(3, Math.floor(free / 2.6)) * 1.3; blocks.push({ s: bt.s, x: side * (W - 0.2 - wide), w: wide, d: 0.7, h: 1.9, side });      // eine Sperre vom Rand her, w und d sind halbe Maße
   });
   tr.pads = pads; tr.blocks = blocks;
 }

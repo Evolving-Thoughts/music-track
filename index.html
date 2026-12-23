@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de" data-v="16216232" data-am="2026-12-23T15:29Z">
+<html lang="de" data-v="5844965f" data-am="2026-12-23T17:08Z">
 <head>
 <meta charset="utf-8">
 <title>Music Track</title>
@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#20252d">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/saira-latin-wdth-italic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=16216232">
+<link rel="stylesheet" href="css/style.css?v=5844965f">
 </head>
 <body data-view="menu">
 <canvas id="view" aria-label="3D-Ansicht der Strecke"></canvas>
@@ -40,6 +40,7 @@
   <p id="s-key"><span><i class="k1"></i>Bassdrum</span><span><i class="k2"></i>Snare</span><span><i class="k3"></i>Melodie</span></p>
   <button id="s-go" class="go" type="button">Losfahren</button>
   <p id="s-need" hidden></p>
+  <fieldset id="s-mode"><legend>Musik beim Fahren</legend></fieldset><p class="hint" id="s-modet"></p>
   <div id="s-medals"></div>
   <h3>Bestenliste</h3><p class="hint" id="s-hint"></p><ol id="s-board" class="board"></ol>
   <button id="s-share" class="link" type="button">Link zu dieser Strecke kopieren</button>
@@ -73,9 +74,9 @@
 <dialog id="settings"><form method="dialog">
   <h2>Einstellungen</h2>
   <label for="o-name">Name in der Bestenliste</label><input id="o-name" maxlength="20" autocomplete="nickname">
-  <label for="o-music">Musik</label><input id="o-music" type="range" min="0" max="100">
-  <label for="o-fx">Motor und Effekte</label><input id="o-fx" type="range" min="0" max="100">
-  <label class="chk" for="o-follow"><input id="o-follow" type="checkbox"> Musik folgt dem Auto<small>Du hörst immer genau die Stelle, über die du fährst. Aus: Der Song läuft einfach durch.</small></label>
+  <label for="o-music">Lautstärke der Musik</label><input id="o-music" type="range" min="0" max="100">
+  <label for="o-fx">Lautstärke von Motor und Effekten</label><input id="o-fx" type="range" min="0" max="100">
+  <label for="o-mode">Musik beim Fahren</label><select id="o-mode"></select><small id="o-modet"></small>
   <label for="o-qual">Bildqualität</label><select id="o-qual"><option value="auto">Automatisch</option><option value="2">Hoch</option><option value="1">Mittel</option><option value="0">Niedrig</option></select>
   <label for="o-code">Dein Spieler-Code</label><div class="row"><input id="o-code" spellcheck="false" autocomplete="off"><button id="o-copy" type="button">Kopieren</button></div><small id="o-codet">Auf einem anderen Rechner hier einfügen, dann fährst du dort mit denselben Bestzeiten. Nicht weitergeben.</small>
   <h3>Steuerung</h3>
@@ -84,6 +85,6 @@
 </form></dialog>
 <div id="flash"></div>
 <noscript>Music Track braucht JavaScript.</noscript>
-<script type="module" src="js/main.js?v=16216232"></script>
+<script type="module" src="js/main.js?v=5844965f"></script>
 </body>
 </html>

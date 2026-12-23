@@ -1,7 +1,7 @@
 // Speicher: Bestzeiten liegen sofort im Browser und wandern dann in die gemeinsame Bestenliste (Supabase).
 // Fällt das Netz aus, spielt sich alles lokal ab, und offene Zeiten werden später nachgereicht.
-import { compareFp, songId, ANALYSIS_VERSION } from './analysis.js?v=16216232';
-import { buildTrack } from './track.js?v=16216232';
+import { compareFp, songId, ANALYSIS_VERSION } from './analysis.js?v=5844965f';
+import { buildTrack } from './track.js?v=5844965f';
 
 const URL_ = 'https://sndupxzmskgpkbrmknpx.supabase.co/rest/v1/rpc/';
 const KEY = 'sb_publishable_3Evp21F30UNlD1uqaHS8qA_d6rmNJyO';    // öffentlicher Schlüssel, darf im Code stehen

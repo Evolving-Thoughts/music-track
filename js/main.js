@@ -1,12 +1,12 @@
 // Spielablauf: Menü, Song laden, Countdown, Rennen, Ergebnis.
-import { World, paletteFor } from './world.js?v=16216232';
-import { buildTrack, DS, KINDS } from './track.js?v=16216232';
-import { Car, Bot, STEP, simulate, frame } from './physics.js?v=16216232';
-import { ANALYSIS_VERSION, unpack, alignBeats, songId } from './analysis.js?v=16216232';
-import { b64dec, b64enc, clamp, lerp } from './dmath.js?v=16216232';
-import { ledOf } from './stadion.js?v=16216232';
-import { Sound } from './audio.js?v=16216232';
-import * as store from './store.js?v=16216232';
+import { World, paletteFor } from './world.js?v=5844965f';
+import { buildTrack, DS, KINDS } from './track.js?v=5844965f';
+import { Car, Bot, STEP, simulate, frame, landing } from './physics.js?v=5844965f';
+import { ANALYSIS_VERSION, unpack, alignBeats, songId } from './analysis.js?v=5844965f';
+import { b64dec, b64enc, clamp, lerp } from './dmath.js?v=5844965f';
+import { ledOf } from './stadion.js?v=5844965f';
+import { Sound } from './audio.js?v=5844965f';
+import * as store from './store.js?v=5844965f';
 
 const $ = id => document.getElementById(id), { prefs, me } = store, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const DEMOS = [['vollgas', 'Vollgas', 'schnell, zwei Drops'], ['wolkenbahn', 'Wolkenbahn', 'ruhig und weit'], ['neonjagd', 'Neonjagd', 'Drum and Bass']];
@@ -18,7 +18,7 @@ const css = h => '#' + h.toString(16).padStart(6, '0');
 const BUILD = document.documentElement.dataset, V = BUILD.v ? '?v=' + BUILD.v : '';
 
 const world = new World($('view')), snd = new Sound();
-snd.vol = { music: prefs.get('vMusic', 90) / 100, fx: prefs.get('vFx', 60) / 100 }; snd.follow = prefs.get('follow', true); world.camMode = prefs.get('cam', 0);
+snd.vol = { music: prefs.get('vMusic', 90) / 100, fx: prefs.get('vFx', 60) / 100 }; world.camMode = prefs.get('cam', 0);
 let view = 'menu', cur = null, race = null, attract = null, picked = new Map(), wantedId = null, loadJob = 0;
 
 // ---------- Ansichten ----------
@@ -49,7 +49,7 @@ function plainViz(bp) { const b = unpack(bp), n = Math.ceil(bp.dur / 200), land 
 let worker = null;
 function analyseFile(buf, name, onP) {
   return new Promise((ok, no) => {
-    worker?.terminate(); worker = new Worker(new URL('./worker.js?v=16216232', import.meta.url), { type: 'module' });
+    worker?.terminate(); worker = new Worker(new URL('./worker.js?v=5844965f', import.meta.url), { type: 'module' });
     worker.onerror = e => { e.preventDefault?.(); no(new Error(e.message || 'Hintergrundprozess gestoppt')); };
     let tags = {}; const copy = buf.slice(0);
     worker.onmessage = async e => {
@@ -148,10 +148,14 @@ const pop = (id, txt, cls = '') => { const e = $(id); e.textContent = txt; e.cla
 function raceStep(dt) {
   const r = race, car = r.car, tr = cur.tr;
   if (r.state === 'count') { r.wait -= dt; if (r.wait <= 0) { const e = $('h-count'); if (r.count > 0) { e.textContent = r.count; snd.tone(snd.note(tr.key, tr.mode, 0), 0.18, 0.3, 'triangle'); r.count--; r.wait = r.beat; } else { e.textContent = 'Los'; r.state = 'go'; snd.play(tr.t0 + cur.off); snd.tone(snd.note(tr.key, tr.mode, 5), 0.5, 0.32, 'triangle'); } e.className = ''; void e.offsetWidth; e.className = 'beat'; } return; }
-  acc += dt; let n = 0; const inp = { steer: (keys.right - keys.left) || pad.steer, gas: keys.gas || pad.gas || touchOn ? 1 : 0, brake: keys.brake || pad.brake, drift: keys.drift || pad.drift }; if (window.MT?.auto) Object.assign(inp, window.MT.auto(car));
+  acc += dt; let n = 0; const T0 = car.fr.time, inp = { steer: (keys.right - keys.left) || pad.steer, gas: keys.gas || pad.gas || touchOn ? 1 : 0, brake: keys.brake || pad.brake, drift: keys.drift || pad.drift }; if (window.MT?.auto) Object.assign(inp, window.MT.auto(car));
   while (acc >= STEP && n++ < 14) { acc -= STEP; car.step(inp); if (!car.done && (car.tick - 1) % 12 === 0) r.rec.push(car.s, car.x, car.h); }
   if (n >= 14) acc = 0; r.inp = inp; for (const e of car.events) onEvent(e, car); car.events.length = 0;
-  if (r.state === 'go') { const f = car.fr; const ratio = car.speed / Math.max(12, f.v); snd.sync(f.time + cur.off, ratio, dt); r.slow = car.t > 2 && ratio < 0.55 ? (r.slow || 0) + dt : 0; snd.filter(car.lost || r.slow > 0.15 || (!car.ground && car.airT > 0.3), 0.07); snd.engine(car, inp.gas); }
+  // r.ratio: Songzeit je Sekunde. Bei Sprüngen zum Checkpoint zählt das Tempo des Autos, beim Anfahren spielt der Song sofort im Tempo los
+  if (r.state === 'go') { const f = car.fr; if (n) { const q = (f.time - T0) / (n * STEP); r.ratio = Math.abs(q) < 3 ? q : car.speed / Math.max(12, f.v); if (inp.gas && car.t < 1.6) r.ratio = lerp(1, r.ratio, clamp(car.t - 0.6, 0, 1)); } 
+    let T = f.time; if (car.ground || car.airT < 0.06 || car.lost) r.fly = null; else if (!r.fly) { const q = landing(car); r.fly = q && q.t - car.t > 0.3 ? { t: car.t, T, k: (q.T - T) / (q.t - car.t) } : {}; }
+    if (r.fly?.k > 0.75 && r.fly.k < 1.25) { r.ratio = r.fly.k; T = r.fly.T + (car.t - r.fly.t) * r.fly.k; }        // im Flug läuft der Song ruhig weiter, und zwar so, dass er bei der Landung genau stimmt
+    snd.sync(T + acc * snd.ratio + cur.off, r.ratio ?? 1, dt); r.slow = snd.mode === 'original' && car.t > 2 && r.ratio < 0.55 ? (r.slow || 0) + dt : 0; snd.filter(car.lost || r.slow > 0.15 || (!car.ground && car.airT > 0.3), 0.07); snd.engine(car, inp.gas); }
 }
 function onEvent(e, car) {
   const tr = cur.tr, r = race;
@@ -218,10 +222,10 @@ function loop(now) {
 
 // ---------- Eingabe ----------
 const MAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', Space: 'drift', ShiftLeft: 'drift' };
-$('keys').innerHTML = [['W oder Pfeil hoch', 'Gas'], ['A, D oder Pfeile', 'Lenken'], ['S oder Pfeil runter', 'Bremsen, im Stand rückwärts'], ['Gas, Lenken und kurz Bremse', 'Driften, solange du lenkst'], ['Bremse im Flug', 'Auto gerade stellen'], ['R', 'Zurück zum letzten Checkpoint'], ['Entf oder Rücktaste', 'Rennen neu starten'], ['C', 'Kamera wechseln'], ['F', 'Vollbild'], ['Esc', 'Pause']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+$('keys').innerHTML = [['W oder Pfeil hoch', 'Gas'], ['A, D oder Pfeile', 'Lenken'], ['S oder Pfeil runter', 'Bremsen, im Stand rückwärts'], ['Gas, Lenken und kurz Bremse', 'Driften, solange du lenkst'], ['Bremse im Flug', 'Auto gerade stellen'], ['R', 'Zurück zum letzten Checkpoint'], ['Entf oder Rücktaste', 'Rennen neu starten'], ['C', 'Kamera wechseln'], ['M', 'Musik umschalten'], ['F', 'Vollbild'], ['Esc', 'Pause']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
 addEventListener('keydown', e => {
   if (e.target.matches?.('input:not([type=checkbox],[type=range],[type=file]),select') || $('settings').open) return; const k = MAP[e.code];
-  if (view === 'race' && race) { if (k) { keys[k] = 1; e.preventDefault(); return; } if (e.repeat) return; if (e.code === 'KeyR' || e.code === 'Enter') { if (race.state === 'go' && !race.car.done) race.car.respawn(); e.preventDefault(); } else if (e.code === 'Backspace' || e.code === 'Delete') { e.preventDefault(); startRace(); } else if (e.code === 'Escape' || e.code === 'KeyP') pauseRace(true); else if (e.code === 'KeyC') { world.camMode = (world.camMode + 1) % 3; prefs.set('cam', world.camMode); } else if (e.code === 'KeyF') full(); return; }
+  if (view === 'race' && race) { if (k) { keys[k] = 1; e.preventDefault(); return; } if (e.repeat) return; if (e.code === 'KeyR' || e.code === 'Enter') { if (race.state === 'go' && !race.car.done) race.car.respawn(); e.preventDefault(); } else if (e.code === 'Backspace' || e.code === 'Delete') { e.preventDefault(); startRace(); } else if (e.code === 'Escape' || e.code === 'KeyP') pauseRace(true); else if (e.code === 'KeyC') { world.camMode = (world.camMode + 1) % 3; prefs.set('cam', world.camMode); } else if (e.code === 'KeyF') full(); else if (e.code === 'KeyM') pop('h-msg', 'Musik: ' + setMode(MODES[(MODES.findIndex(q => q[0] === snd.mode) + 1) % MODES.length][0])[1], 'hint'); return; }
   if (e.repeat) { if (view === 'end' && (e.code === 'Space' || e.code === 'Enter')) e.preventDefault(); return; } if (view === 'pause' && (e.code === 'Escape' || e.code === 'KeyP')) pauseRace(false); else if (view === 'end' && (e.code === 'Backspace' || e.code === 'Delete')) { e.preventDefault(); startRace(); } else if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) full();
 });
 addEventListener('keyup', e => { const k = MAP[e.code]; if (k) keys[k] = 0; });
@@ -246,10 +250,16 @@ const toMenu = () => { loadJob++; stopRace(); snd.pause(); wantedId = null; note
 $('s-back').onclick = $('p-out').onclick = toMenu; $('e-out').onclick = toMenu; $('s-go').onclick = startRace; $('e-re').onclick = startRace; $('p-re').onclick = startRace; $('p-go').onclick = () => pauseRace(false);
 $('s-share').onclick = async () => { const reg = store.registerSong(cur.song), u = location.origin + location.pathname + '#s-' + cur.song.id; try { await navigator.clipboard.writeText(u); $('s-share').textContent = 'Link kopiert'; } catch { $('s-share').textContent = u; } if (!await reg) $('s-share').textContent += '. Er geht erst, wenn die Bestenliste wieder erreichbar ist und du ihn dann noch einmal kopierst.'; setTimeout(() => { $('s-share').textContent = 'Link zu dieser Strecke kopieren'; }, 4000); };
 
+// ---------- Musik beim Fahren ----------
+const MODES = [['folgt', 'Folgt dem Auto', 'Fährst du langsamer, läuft auch der Song langsamer. Die Tonhöhe bleibt.'], ['platte', 'Wie ein Plattenspieler', 'Fährst du langsamer, wird der Song langsamer und tiefer.'], ['original', 'Originaltempo', 'Der Song behält sein Tempo. Bleibst du hängen, wartet er im Takt.']];
+function setMode(k, save = true) { const m = MODES.find(q => q[0] === k) || MODES[0]; snd.setMode(m[0]); if (save) prefs.set('musik', m[0]); $('o-mode').value = m[0]; $('o-modet').textContent = m[2]; $('s-modet').textContent = m[2] + (touchOn ? '' : ' Beim Fahren wechselst du mit M.'); for (const i of $('s-mode').querySelectorAll('input')) i.checked = i.value === m[0]; return m; }
+$('o-mode').replaceChildren(...MODES.map(([k, t]) => new Option(t, k))); $('o-mode').onchange = e => setMode(e.target.value);
+$('s-mode').append(...MODES.map(([k, t]) => { const l = el('label'), i = el('input'); i.type = 'radio'; i.name = 'musik'; i.value = k; i.onchange = () => setMode(k); l.append(i, el('span', '', t)); return l; })); setMode(prefs.get('musik', 'folgt'), false);
+
 // ---------- Einstellungen ----------
-const openSet = () => { $('o-name').value = me.name; $('o-music').value = prefs.get('vMusic', 90); $('o-fx').value = prefs.get('vFx', 60); $('o-follow').checked = snd.follow; $('o-qual').value = String(prefs.get('qual', 'auto')); $('o-code').value = me.secret; $('settings').showModal(); };
+const openSet = () => { $('o-name').value = me.name; $('o-music').value = prefs.get('vMusic', 90); $('o-fx').value = prefs.get('vFx', 60); $('o-qual').value = String(prefs.get('qual', 'auto')); $('o-code').value = me.secret; $('settings').showModal(); };
 $('b-set').onclick = $('p-set').onclick = openSet; $('o-music').oninput = e => { prefs.set('vMusic', +e.target.value); snd.vol.music = e.target.value / 100; snd.applyVol(); }; $('o-fx').oninput = e => { prefs.set('vFx', +e.target.value); snd.vol.fx = e.target.value / 100; snd.applyVol(); };
-$('o-follow').onchange = e => { snd.follow = e.target.checked; prefs.set('follow', snd.follow); }; $('o-qual').onchange = e => { const v = e.target.value; prefs.set('qual', v); world.setQuality(v === 'auto' ? 2 : +v); };
+$('o-qual').onchange = e => { const v = e.target.value; prefs.set('qual', v); world.setQuality(v === 'auto' ? 2 : +v); };
 $('o-copy').onclick = async () => { try { await navigator.clipboard.writeText($('o-code').value); $('o-copy').textContent = 'Kopiert'; setTimeout(() => { $('o-copy').textContent = 'Kopieren'; }, 2500); } catch { $('o-code').select(); } };
 $('settings').addEventListener('close', async () => { const n = $('o-name').value.trim(), c = $('o-code').value.trim(); if (c && c !== me.secret) { let ok = null; const old = me.id && me.secret; try { ok = await me.adopt(c); } catch { /* offline */ } note(ok ? `Willkommen zurück, ${me.name}.` + (old ? ` Der bisherige Code dieses Geräts war ${old}` : '') : ok === false ? 'Diesen Spieler-Code gibt es nicht. Dein bisheriger bleibt aktiv.' : 'Keine Verbindung zur Bestenliste. Dein bisheriger Code bleibt aktiv, versuch es später noch einmal.'); if (view === 'menu') fillLibrary(); return; } if (n !== me.name) { prefs.set('name', n); if (n) me.save(n).catch(() => {}); } });
 

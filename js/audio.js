@@ -1,10 +1,21 @@
 // Musik und Geräusche. Die Musik hängt am Auto: Was man hört, ist immer genau das, worüber man gerade fährt.
-// Das Tempo bleibt dabei das des Songs, siehe tape.js.
-import { clamp } from './dmath.js?v=16216232';
+// Ob der Song dabei schneller und langsamer wird, ist einstellbar, siehe tape.js.
+import { clamp } from './dmath.js?v=5844965f';
 
 const clampNum = (x, a, b) => clamp(Number.isFinite(x) ? x : 0.02, a, b);
+// Anschläge im Song: Stellen, an denen es plötzlich lauter oder heller wird. Als Abtastwert, für das Tonband
+export function onsets(pcm, sr, min = 0.55) {
+  const hop = Math.round(sr * 0.003), n = Math.floor(pcm.length / 2 / hop), hf = new Float32Array(n), lf = new Float32Array(n); let p = 0, sum = 0;
+  for (let i = 0, q = 0; i < n; i++) { let a = 0, b = 0; for (let k = 0; k < hop; k++, q += 2) { const x = pcm[q] + pcm[q + 1]; a += Math.abs(x - p); b += Math.abs(x); p = x; } hf[i] = a / hop; lf[i] = b / hop; sum += hf[i]; }
+  const fh = sum / n * 0.15 + 1, d = new Float32Array(n), W = 9;
+  const rise = (e, f, i) => { let m = 0; for (let k = i - W; k < i - 1; k++) m += e[k]; return Math.log((Math.max(e[i], (e[i] + (e[i + 1] || 0)) / 2) + f) / (m / (W - 1) + f)); };
+  for (let i = W; i < n; i++) d[i] = Math.max(rise(hf, fh, i), rise(lf, fh * 6, i) * 0.9);
+  const out = []; let last = -99; for (let i = W; i < n; i++) { if (d[i] < min) continue; let top = true; for (let k = Math.max(0, i - 8); k <= i + 8 && k < n; k++) if (d[k] > d[i] || (d[k] === d[i] && k < i)) { top = false; break; } if (!top) continue; let s = i; while (s > i - 5 && d[s - 1] > d[i] * 0.4) s--; if (s - last < 14) continue; last = s; out.push(s * hop); }
+  return Float64Array.from(out);
+}
+
 export class Sound {
-  constructor() { this.vol = { music: 0.9, fx: 0.7 }; this.follow = true; this.ratio = 1; }
+  constructor() { this.vol = { music: 0.9, fx: 0.7 }; this.mode = 'folgt'; this.ratio = 1; }
   unlock() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return; let c; try { c = new C({ latencyHint: 'interactive', sampleRate: 44100 }); } catch { c = new C(); } this.ctx = c; try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* nur Safari */ }
@@ -25,12 +36,14 @@ export class Sound {
   load(wav, beats) { this.song = { wav, beats: Float64Array.from(beats) }; this.sent = null; this.on = false; this.rep = null; this.prime(); }
   async prime() {
     if (!this.ctx || !this.song || this.sent === this.song) return; const c = this.ctx, song = this.song;
-    try { await (this.mod ||= c.audioWorklet.addModule(new URL('./tape.js?v=16216232', import.meta.url))); } catch (e) { console.warn('Tonband:', e); this.mod = null; return; }
+    try { await (this.mod ||= c.audioWorklet.addModule(new URL('./tape.js?v=5844965f', import.meta.url))); } catch (e) { console.warn('Tonband:', e); this.mod = null; return; }
     if (this.song !== song || this.sent === song) return;
     if (!this.tape) { this.tape = new AudioWorkletNode(c, 'tape', { numberOfInputs: 0, outputChannelCount: [2] }); this.tape.port.onmessage = e => { this.rep = e.data; }; this.tape.connect(this.lp); }
-    const v = new DataView(song.wav), pcm = new Int16Array(song.wav.slice(44)); this.tape.port.postMessage({ pcm, sr: v.getUint32(24, true), beats: song.beats }, [pcm.buffer]); this.sent = song; if (this.want !== undefined) { const w = this.want; this.want = undefined; this.play(w); }
+    const v = new DataView(song.wav), pcm = new Int16Array(song.wav.slice(44)); const sr = v.getUint32(24, true), hits = song.hits ||= onsets(pcm, sr); this.tape.port.postMessage({ pcm, sr, beats: song.beats, hits, mode: this.mode }, [pcm.buffer]); this.sent = song; if (this.want !== undefined) { const w = this.want; this.want = undefined; this.play(w); }
   }
   post(m) { this.tape?.port.postMessage(m); }
+  // 'folgt': Tempo wie das Auto, 'platte': auch die Tonhöhe, 'original': fast immer das Tempo des Songs. Siehe tape.js
+  setMode(k) { this.mode = k; this.post({ mode: k }); }
   cue() { this.prime(); this.on = false; this.rep = null; this.want = undefined; this.post({ stop: 1 }); this.quiet(); }        // still sein bis zum Start
   play(at) { if (this.sent !== this.song || !this.song) { this.want = at; this.prime(); return; } this.on = true; this.rep = null; this.post({ go: at }); this.applyVol(); this.filter(false, 0.01); }
   pause() { this.on = false; this.want = undefined; this.post({ stop: 1 }); this.quiet(); }
@@ -42,8 +55,8 @@ export class Sound {
   latency() { return clampNum(this.ctx.outputLatency || this.ctx.baseLatency || 0.02, 0, 0.35); }
   // target: Songzeit am Ort des Autos, ratio: Autotempo geteilt durch Solltempo
   sync(target, ratio, dt) {
-    if (!this.on || !this.tape) return; this.ratio += (ratio - this.ratio) * (1 - Math.exp(-9 * dt)); if (!this.follow) { if (this.held !== false) { this.post({ sync: null }); this.held = false; } return; }
-    this.held = true; this.post({ sync: { t: target, r: this.ratio, at: this.clock(), lat: this.latency() - 0.016 } });
+    if (!this.on || !this.tape) return; this.ratio += (ratio - this.ratio) * (1 - Math.exp(-(this.mode === 'original' ? 9 : 16) * dt));
+    this.post({ sync: { t: target, r: this.ratio, at: this.clock(), lat: this.latency() - 0.016 } });
   }
   // Songzeit, die gerade aus dem Lautsprecher kommt
   heard() { const p = this.rep; return p && this.on ? p.a + (this.clock() - p.at - this.latency()) * p.rate : null; }

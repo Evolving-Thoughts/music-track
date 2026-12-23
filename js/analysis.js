@@ -1,7 +1,7 @@
 // Aus Tönen werden Zahlen: Takt, Energie, Tonhöhe, Bass, Abschnitte und Drops.
 // Alles rechnet mit dmath.js, damit jeder Browser dasselbe Ergebnis liefert.
 // Das Ergebnis ("Bauplan") besteht nur aus ganzen Zahlen und ist wenige Kilobyte groß.
-import { PI, dsin, dcos, dlog2, dexp2, makeFFT, hann, hashBytes, clamp, b64enc, b64dec } from './dmath.js?v=16216232';
+import { PI, dsin, dcos, dlog2, dexp2, makeFFT, hann, hashBytes, clamp, b64enc, b64dec } from './dmath.js?v=5844965f';
 
 export const ANALYSIS_VERSION = 2;
 const HOP = 256, WIN = 1024;          // bei rund 22 kHz: 11,6 ms Raster

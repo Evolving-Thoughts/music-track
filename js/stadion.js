@@ -2,7 +2,7 @@
 // Links neben der Straße stehen die Ränge so hoch, wie der Bass laut ist, rechts folgen sie den Höhen.
 // Dahinter zeigen Lichtsäulen das Spektrum genau der Stelle, an der man gerade fährt.
 import * as T from '../vendor/three.min.js?v=7fff7fbf';
-import { clamp, lerp, rng } from './dmath.js?v=16216232';
+import { clamp, lerp, rng } from './dmath.js?v=5844965f';
 
 export const col = h => new T.Color(h), V3 = (x, y, z) => new T.Vector3(x, y, z);
 export const END = '\n#include <colorspace_fragment>\n';

@@ -3,8 +3,8 @@
 // und Abtrieb gehalten, hebt an Rampen ab und fällt herunter, wenn es die Straße verpasst.
 // Für Zusammenstöße ist es ein starrer Kasten mit Masse und Drehträgheit: Treffer an der Ecke drehen es weg,
 // Treffer von vorn halten es an.
-import { clamp } from './dmath.js?v=16216232';
-import { G, DS, E, START } from './track.js?v=16216232';
+import { clamp } from './dmath.js?v=5844965f';
+import { G, DS, E, START } from './track.js?v=5844965f';
 
 export const STEP = 1 / 120;
 const STEER_A = 41, GRIP = 64, DOWN = 7, ASSIST = 0.36;
@@ -254,6 +254,12 @@ export class Car {
     if (this.s >= tr.len) { const vt = Math.max(1, this.ux * this.fr.tx + this.uy * this.fr.ty + this.uz * this.fr.tz); this.time = Math.round((this.t - (this.s - tr.len) / vt) * 1000) / 1000; this.done = true; this.sliding = this.drifting = false; this.events.push({ type: 'finish', t: this.time }); }
   }
   coast() { const f = this.fr; frame(this.tr, this.s, f); const v = Math.max(0, this.speed - (this.s > this.tr.total - 90 ? 70 : 24) * STEP), s = Math.min(this.tr.total - 6, this.s + v * STEP); this.x *= 0.995; frame(this.tr, s, f); this.s = s; this.px = f.px + f.bx * this.x; this.py = f.py + f.by * this.x; this.pz = f.pz + f.bz * this.x; this.h = 0; this.ground = true; this.ux = f.tx * v; this.uy = f.ty * v; this.uz = f.tz * v; this.fx = f.tx; this.fy = f.ty; this.fz = f.tz; this.nx = f.nx; this.ny = f.ny; this.nz = f.nz; }
+}
+
+// Wann und an welcher Stelle im Song landet das Auto, wenn es so weiterfliegt? null: gar nicht
+export function landing(car) {
+  const c = Object.assign(Object.create(Car.prototype), car, { fr: { ...car.fr }, sf: { ...car.sf }, bf: { ...car.bf }, events: [], splits: [], cpSpeed: [...car.cpSpeed], got: new Set() }), inp = { gas: 1, steer: 0, brake: 0, drift: 0 };
+  for (let i = 0; i < 420; i++) { c.step(inp); if (c.falls > car.falls) return null; if (c.ground) return { t: c.t, T: c.fr.time }; } return null;
 }
 
 // Computerfahrer: fährt das Melodieband. Liefert die Autorenzeit und prüft, ob die Strecke schaffbar ist.

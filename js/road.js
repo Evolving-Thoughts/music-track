@@ -1,7 +1,7 @@
 // Die gezeichnete Fahrbahn als Fläche. Bild und Räder benutzen dieselben Dreiecke, sonst sinkt das Auto dort ein,
 // wo sich die Straße in die Schräglage dreht.
-import { clamp } from './dmath.js?v=16216232';
-import { DS } from './track.js?v=16216232';
+import { clamp } from './dmath.js?v=5844965f';
+import { DS } from './track.js?v=5844965f';
 
 export const COLS = 12;          // so viele Bahnen liegen nebeneinander
 export const drawn = (tr, i) => i >= 0 && i < tr.n - 1 && !tr.gap[i + 1];

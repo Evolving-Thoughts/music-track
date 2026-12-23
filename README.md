@@ -20,7 +20,15 @@ Ein Rennspiel im Browser. Du wirfst einen Song hinein, das Spiel hört ihn sich 
 | Trommelschläge lauter Teile | Sperren, abwechselnd links und rechts. Die Pfeile zeigen auf die freie Seite |
 | Tonart und Stimmung | Tageszeit im Stadion |
 
-Der Song läuft in seinem eigenen Tempo, und das Auto fährt darauf wie auf Schienen in der Zeit: Was man hört, ist immer genau das, worüber man gerade fährt. Kleine Unterschiede gleicht das Spiel unhörbar aus. Bleibt man hängen, hält der Song den Schlag im Takt fest, bis es weitergeht. Wer sauber fährt, ist ein paar Sekunden vor dem Song im Ziel.
+Jede Stelle der Straße gehört fest zu einer Stelle im Song: Was man hört, ist immer genau das, worüber man gerade fährt. Wie die Musik dabei dem Auto folgt, lässt sich auf der Songseite, in den Einstellungen und beim Fahren mit M umschalten. Strecke, Zeiten und Bestenliste sind in allen drei Fällen gleich.
+
+| Musik beim Fahren | Wirkung |
+| --- | --- |
+| Folgt dem Auto | Langsamer fahren heißt langsamere Musik, die Tonhöhe bleibt. Erst wenn das Auto fast steht, läuft der Song aus wie eine Platte |
+| Wie ein Plattenspieler | Langsamer fahren heißt langsamer und tiefer, rückwärts fahren heißt rückwärts |
+| Originaltempo | Der Song behält sein Tempo, kleine Unterschiede gleicht das Spiel aus. Bleibt man hängen, hält der Song den Schlag im Takt fest |
+
+Im Flug läuft der Song ruhig weiter, und zwar so, dass er bei der Landung genau stimmt. Wer sauber fährt, ist ein paar Sekunden vor dem Song im Ziel.
 
 ## Steuerung
 
@@ -34,6 +42,7 @@ Der Song läuft in seinem eigenen Tempo, und das Auto fährt darauf wie auf Schi
 | R | zurück zum letzten Checkpoint |
 | Rücktaste oder Entf | Rennen neu starten |
 | C | Kamera wechseln |
+| M | Musik umschalten |
 | F | Vollbild |
 | Esc | Pause |
 

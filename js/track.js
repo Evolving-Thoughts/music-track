@@ -8,8 +8,8 @@
 //   Energie     Tempo der Strecke, Härte der Kurven, Schräglage
 //   Drops       vorher bergauf, dann Sprung, Landung genau auf dem Drop
 //   Tonhöhe     hohe Töne machen die Straße schmal, tiefe machen sie breit
-import { PI, clamp, lerp, smooth, rng } from './dmath.js?v=97a1be14';
-import { unpack } from './analysis.js?v=97a1be14';
+import { PI, clamp, lerp, smooth, rng } from './dmath.js?v=13c5913e';
+import { unpack } from './analysis.js?v=13c5913e';
 
 export const TRACK_VERSION = 2;
 export const G = 25;              // Schwerkraft im Spiel, kräftiger als echt, damit Sprünge knackig sind
@@ -250,7 +250,7 @@ function attempt(bpRaw, bans, HEAD) {
   }
   const wS = boxS(wid, Math.floor(SUB * 0.8));
   // offene Stellen ohne Bande: schmal, hoch und halbwegs gerade
-  for (let k = 0; k <= N; k++) if (!el[k] && wS[k] < 16.5 && Math.abs(v[k] * w[k]) < 9 && t[k] - t[0] > 5) rail[k] = 0;
+  for (let k = 0; k <= N; k++) if (!el[k] && wS[k] < 16.5 && Math.abs(v[k] * w[k]) < 9 && t[k] - t[0] > 26) rail[k] = 0;
   for (let k = 1; k <= N; k++) if (rail[k] !== rail[k - 1]) { let n = 1; while (k + n <= N && rail[k + n] === rail[k]) n++; if (n < SUB * 1.5 && !el[k]) { for (let q = 0; q < n; q++) rail[k + q] = rail[k - 1]; } }
 
   // ---- Bahn ausrechnen ----

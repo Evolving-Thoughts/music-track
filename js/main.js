@@ -1,11 +1,11 @@
 // Spielablauf: Menü, Song laden, Countdown, Rennen, Ergebnis.
-import { World, paletteFor } from './world.js?v=97a1be14';
-import { buildTrack, DS, KINDS } from './track.js?v=97a1be14';
-import { Car, Bot, STEP, simulate, frame } from './physics.js?v=97a1be14';
-import { unpack, alignBeats, songId } from './analysis.js?v=97a1be14';
-import { b64dec, b64enc, clamp, lerp } from './dmath.js?v=97a1be14';
-import { Sound } from './audio.js?v=97a1be14';
-import * as store from './store.js?v=97a1be14';
+import { World, paletteFor } from './world.js?v=13c5913e';
+import { buildTrack, DS, KINDS } from './track.js?v=13c5913e';
+import { Car, Bot, STEP, simulate, frame } from './physics.js?v=13c5913e';
+import { unpack, alignBeats, songId } from './analysis.js?v=13c5913e';
+import { b64dec, b64enc, clamp, lerp } from './dmath.js?v=13c5913e';
+import { Sound } from './audio.js?v=13c5913e';
+import * as store from './store.js?v=13c5913e';
 
 const $ = id => document.getElementById(id), { prefs, me } = store, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const DEMOS = [['vollgas', 'Vollgas', 'schnell, zwei Drops'], ['wolkenbahn', 'Wolkenbahn', 'ruhig und weit'], ['neonjagd', 'Neonjagd', 'Drum and Bass']];
@@ -37,7 +37,7 @@ const note = t => { $('note').textContent = t || ''; $('note').hidden = !t; };
 
 // ---------- Strecke aufbauen ----------
 function setTrack(song, viz) {
-  const tr = buildTrack(song.bp), pal = paletteFor(tr); if (!viz) viz = plainViz(song.bp); tint(pal); world.build(tr, viz, pal); const s = cur = { ...cur, song, tr, viz, pal, dur: tr.t1 - tr.t0 };
+  const tr = buildTrack(song.bp), pal = paletteFor(tr); if (!viz) viz = plainViz(song.bp); tint(pal); world.title = song.title; world.build(tr, viz, pal); const s = cur = { ...cur, song, tr, viz, pal, dur: tr.t1 - tr.t0 };
   { const r = simulate(tr); song.par = Math.round((r.done ? r.time : s.dur * 0.92) * 10) / 10 * 1000 | 0; }
   s.par = song.par / 1000; s.medals = [s.par, s.par * 1.014, Math.max(s.dur, s.par * 1.03), Math.max(s.dur, s.par * 1.03) * 1.06];        // Silber: so schnell wie der Song
   attract = { car: new Car(tr), bot: new Bot(tr) }; attract.car.place(tr.len * 0.1, 40); acc = 0; return s;
@@ -48,7 +48,7 @@ function plainViz(bp) { const b = unpack(bp), n = Math.ceil(bp.dur / 200), land 
 let worker = null;
 function analyseFile(buf, name, onP) {
   return new Promise((ok, no) => {
-    worker?.terminate(); worker = new Worker(new URL('./worker.js?v=97a1be14', import.meta.url), { type: 'module' });
+    worker?.terminate(); worker = new Worker(new URL('./worker.js?v=13c5913e', import.meta.url), { type: 'module' });
     worker.onerror = e => { e.preventDefault?.(); no(new Error(e.message || 'Hintergrundprozess gestoppt')); };
     let tags = {}; const copy = buf.slice(0);
     worker.onmessage = async e => {

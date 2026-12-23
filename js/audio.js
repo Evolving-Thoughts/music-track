@@ -1,6 +1,6 @@
 // Musik und Geräusche. Die Musik hängt am Auto: Was man hört, ist immer genau das, worüber man gerade fährt.
 // Das Tempo bleibt dabei das des Songs, siehe tape.js.
-import { clamp } from './dmath.js?v=97a1be14';
+import { clamp } from './dmath.js?v=13c5913e';
 
 const clampNum = (x, a, b) => clamp(Number.isFinite(x) ? x : 0.02, a, b);
 export class Sound {
@@ -25,7 +25,7 @@ export class Sound {
   load(wav, beats) { this.song = { wav, beats: Float64Array.from(beats) }; this.sent = null; this.on = false; this.rep = null; this.prime(); }
   async prime() {
     if (!this.ctx || !this.song || this.sent === this.song) return; const c = this.ctx, song = this.song;
-    try { await (this.mod ||= c.audioWorklet.addModule(new URL('./tape.js', import.meta.url))); } catch (e) { console.warn('Tonband:', e); this.mod = null; return; }
+    try { await (this.mod ||= c.audioWorklet.addModule(new URL('./tape.js?v=13c5913e', import.meta.url))); } catch (e) { console.warn('Tonband:', e); this.mod = null; return; }
     if (this.song !== song || this.sent === song) return;
     if (!this.tape) { this.tape = new AudioWorkletNode(c, 'tape', { numberOfInputs: 0, outputChannelCount: [2] }); this.tape.port.onmessage = e => { this.rep = e.data; }; this.tape.connect(this.lp); }
     const v = new DataView(song.wav), pcm = new Int16Array(song.wav.slice(44)); this.tape.port.postMessage({ pcm, sr: v.getUint32(24, true), beats: song.beats }, [pcm.buffer]); this.sent = song; if (this.want !== undefined) { const w = this.want; this.want = undefined; this.play(w); }

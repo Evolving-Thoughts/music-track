@@ -1,12 +1,13 @@
-// Musik und Geräusche. Die Musik hängt am Auto: Ist es schneller als der Song, läuft auch der Song schneller,
-// ohne dass sich die Tonhöhe ändert. So fällt der Drop immer genau auf die Landung.
+// Musik und Geräusche. Die Musik hängt am Auto: Was man hört, ist immer genau das, worüber man gerade fährt.
+// Das Tempo bleibt dabei das des Songs, siehe tape.js.
 import { clamp } from './dmath.js?v=97a1be14';
 
+const clampNum = (x, a, b) => clamp(Number.isFinite(x) ? x : 0.02, a, b);
 export class Sound {
-  constructor() { this.vol = { music: 0.9, fx: 0.7 }; this.follow = true; }
+  constructor() { this.vol = { music: 0.9, fx: 0.7 }; this.follow = true; this.ratio = 1; }
   unlock() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
-    const C = window.AudioContext || window.webkitAudioContext; if (!C) return; const c = this.ctx = new C({ latencyHint: 'interactive' });
+    const C = window.AudioContext || window.webkitAudioContext; if (!C) return; let c; try { c = new C({ latencyHint: 'interactive', sampleRate: 44100 }); } catch { c = new C(); } this.ctx = c; try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* nur Safari */ }
     this.out = c.createDynamicsCompressor(); this.out.threshold.value = -8; this.out.ratio.value = 5; this.out.connect(c.destination);
     this.mg = c.createGain(); this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 20000; this.lp.Q.value = 0.8; this.lp.connect(this.mg); this.mg.connect(this.out);
     this.fg = c.createGain(); this.fg.connect(this.out);
@@ -15,35 +16,37 @@ export class Sound {
     const eg = this.eg = c.createGain(); eg.gain.value = 0; const ef = this.ef = c.createBiquadFilter(); ef.type = 'lowpass'; ef.frequency.value = 400; ef.Q.value = 3; ef.connect(eg); eg.connect(this.fg);
     this.e1 = c.createOscillator(); this.e1.type = 'sawtooth'; this.e2 = c.createOscillator(); this.e2.type = 'square'; const g2 = c.createGain(); g2.gain.value = 0.4; this.e1.connect(ef); this.e2.connect(g2); g2.connect(ef); this.e1.start(); this.e2.start();
     const loop = (type, f, q) => { const s = c.createBufferSource(); s.buffer = n; s.loop = true; const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(b); b.connect(g); g.connect(this.fg); s.start(); return { g, b }; };
-    this.wind = loop('bandpass', 700, 0.5); this.skid = loop('bandpass', 1900, 2.5); this.applyVol();
+    this.wind = loop('bandpass', 700, 0.5); this.skid = loop('bandpass', 1900, 2.5); this.applyVol(); this.prime();
   }
   applyVol() { if (!this.ctx) return; const t = this.ctx.currentTime; this.mg.gain.setTargetAtTime(this.vol.music, t, 0.03); this.fg.gain.setTargetAtTime(this.vol.fx, t, 0.03); }
 
-  load(wav) {
-    this.drop(); const el = this.el = new Audio(); el.preservesPitch = el.mozPreservesPitch = el.webkitPreservesPitch = true; el.preload = 'auto'; this.url = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' })); el.src = this.url;
-    this.wired = false; this.rate = 1; this.ratio = 1; this.on = false;
+  // ---- Song ----
+  // wav: 16 Bit Stereo aus worker.js, beats: Schläge in Sekunden auf der Zeitachse der Datei
+  load(wav, beats) { this.song = { wav, beats: Float64Array.from(beats) }; this.sent = null; this.on = false; this.rep = null; this.prime(); }
+  async prime() {
+    if (!this.ctx || !this.song || this.sent === this.song) return; const c = this.ctx, song = this.song;
+    try { await (this.mod ||= c.audioWorklet.addModule(new URL('./tape.js', import.meta.url))); } catch (e) { console.warn('Tonband:', e); this.mod = null; return; }
+    if (this.song !== song || this.sent === song) return;
+    if (!this.tape) { this.tape = new AudioWorkletNode(c, 'tape', { numberOfInputs: 0, outputChannelCount: [2] }); this.tape.port.onmessage = e => { this.rep = e.data; }; this.tape.connect(this.lp); }
+    const v = new DataView(song.wav), pcm = new Int16Array(song.wav.slice(44)); this.tape.port.postMessage({ pcm, sr: v.getUint32(24, true), beats: song.beats }, [pcm.buffer]); this.sent = song; if (this.want !== undefined) { const w = this.want; this.want = undefined; this.play(w); }
   }
-  wire() { if (!this.wired && this.el && this.ctx) { this.src = this.ctx.createMediaElementSource(this.el); this.src.connect(this.lp); this.wired = true; } }
-  drop() { if (this.el) { this.el.pause(); this.src?.disconnect(); URL.revokeObjectURL(this.url); this.el.removeAttribute('src'); this.el = null; this.src = null; } }
-
-  // Safari spielt nur ab, was schon einmal in einem Klick angespielt wurde. Darum hier kurz an und gleich wieder aus.
-  cue(at) { this.wire(); if (this.el) { this.el.play().catch(() => {}); this.el.pause(); this.el.currentTime = Math.max(0, at); this.on = false; } }
-  play(at) { this.wire(); if (!this.el) return; if (at !== undefined && Math.abs(this.el.currentTime - at) > 0.03) this.el.currentTime = Math.max(0, at); this.el.playbackRate = this.rate = 1; this.ratio = 1; this.on = true; this.el.play().catch(() => { this.on = false; }); this.applyVol(); this.filter(false, 0.01); }
-  pause() { this.on = false; this.el?.pause(); this.quiet(); }
-  resume() { if (this.el) { this.on = true; this.el.play().catch(() => {}); } }
-  jump(at) { if (!this.el) return; this.el.currentTime = Math.max(0, at); this.ratio = 1; if (this.ctx) { const t = this.ctx.currentTime, g = this.mg.gain; g.cancelScheduledValues(t); g.setValueAtTime(0, t); g.linearRampToValueAtTime(this.vol.music, t + 0.18); } if (!this.on) this.resume(); }
-  fade(sec) { if (!this.ctx) { this.pause(); return; } const t = this.ctx.currentTime, el = this.el; this.mg.gain.cancelScheduledValues(t); this.mg.gain.setTargetAtTime(0, t, sec / 3); setTimeout(() => { if (this.el === el && !this.on) el?.pause(); }, sec * 1000 + 100); this.on = false; }
-
+  post(m) { this.tape?.port.postMessage(m); }
+  cue() { this.prime(); }
+  play(at) { if (this.sent !== this.song || !this.song) { this.want = at; this.prime(); return; } this.on = true; this.rep = null; this.post({ go: at }); this.applyVol(); this.filter(false, 0.01); }
+  pause() { this.on = false; this.want = undefined; this.post({ stop: 1 }); this.quiet(); }
+  resume() { this.on = true; this.post({ cont: 1 }); }
+  jump(at) { if (!this.song) return; this.on = true; this.rep = null; this.post({ jump: at }); }
+  fade(sec) { if (!this.ctx) return; const t = this.ctx.currentTime; this.mg.gain.cancelScheduledValues(t); this.mg.gain.setTargetAtTime(0, t, sec / 3); this.on = false; const s = this.song; this.post({ sync: null }); clearTimeout(this.ft); this.ft = setTimeout(() => { if (!this.on && this.song === s) this.post({ stop: 1 }); }, sec * 1000 + 100); }
+  // Uhr des Tongeräts. Sie springt in Stufen, darum wird sie an der Uhr des Browsers geglättet.
+  clock() { const n = performance.now() / 1000, d = this.ctx.currentTime - n; this.off = this.off === undefined || Math.abs(d - this.off) > 0.08 ? d : Math.max(d, this.off - (n - this.offT) * 0.002); this.offT = n; return n + this.off; }
+  latency() { return clampNum(this.ctx.outputLatency || this.ctx.baseLatency || 0.02, 0, 0.35); }
   // target: Songzeit am Ort des Autos, ratio: Autotempo geteilt durch Solltempo
   sync(target, ratio, dt) {
-    const el = this.el; if (!el || !this.on) return; this.ratio += (ratio - this.ratio) * (1 - Math.exp(-3.2 * dt)); if (!this.follow) { if (el.playbackRate !== 1) el.playbackRate = 1; return; }
-    if (target > (el.duration || 1e9) - 0.15) return;
-    const lat = this.ctx ? (this.ctx.outputLatency || 0.02) : 0.02, e = target + lat * this.ratio - el.currentTime;
-    if (this.ratio < 0.3 && e < -0.12) { if (!el.paused) el.pause(); return; } if (el.paused && !el.ended) el.play().catch(() => {});
-    if (Math.abs(e) > 0.7 && !el.seeking) { this.jump(target + lat); return; }
-    this.acc = (this.acc || 0) + dt; if (this.acc < 0.09) return; this.acc = 0;
-    const r = Math.round(clamp(this.ratio + clamp(e * 1.1, -0.22, 0.22), 0.5, 1.6) * 100) / 100; if (Math.abs(r - this.rate) >= 0.01) { this.rate = r; el.playbackRate = r; }
+    if (!this.on || !this.tape) return; this.ratio += (ratio - this.ratio) * (1 - Math.exp(-9 * dt)); if (!this.follow) { if (this.held !== false) { this.post({ sync: null }); this.held = false; } return; }
+    this.held = true; this.post({ sync: { t: target, r: this.ratio, at: this.clock(), lat: this.latency() - 0.016 } });
   }
+  // Songzeit, die gerade aus dem Lautsprecher kommt
+  heard() { const p = this.rep; return p && this.on ? p.a + (this.clock() - p.at - this.latency()) * p.rate : null; }
   filter(closed, t = 0.12) { if (this.ctx && this.closed !== closed) { this.closed = closed; this.lp.frequency.cancelScheduledValues(this.ctx.currentTime); this.lp.frequency.setTargetAtTime(closed ? 900 : 20000, this.ctx.currentTime, t); } }
 
   // ---- Geräusche ----

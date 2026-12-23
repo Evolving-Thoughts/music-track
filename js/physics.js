@@ -4,7 +4,7 @@
 // Für Zusammenstöße ist es ein starrer Kasten mit Masse und Drehträgheit: Treffer an der Ecke drehen es weg,
 // Treffer von vorn halten es an.
 import { clamp } from './dmath.js?v=97a1be14';
-import { G, DS, E } from './track.js?v=97a1be14';
+import { G, DS, E, START } from './track.js?v=97a1be14';
 
 export const STEP = 1 / 120;
 const STEER_A = 41, GRIP = 64, DOWN = 7, ASSIST = 0.36;
@@ -39,7 +39,7 @@ export class Car {
   constructor(tr) { this.tr = tr; this.fr = {}; this.sf = {}; this.bf = {}; this.events = []; this.restart(); }
   restart() {
     Object.assign(this, { t: 0, tick: 0, pad: 0, blk: 0, cp: 0, combo: 0, best: 0, hits: 0, falls: 0, crashes: 0, boostV: 0, steer: 0, done: false, splits: [], cpSpeed: [], got: new Set(), topSpeed: 0, airMax: 0 });
-    this.place(6, 0);
+    this.place(START, 0);
   }
   place(s, speed) {
     const f = frame(this.tr, s, this.fr); this.s = s; this.x = 0; this.h = 0;
@@ -49,7 +49,7 @@ export class Car {
     this.surface();
   }
   respawn() {
-    const n = this.cp; this.falls++; let s = 6, v = 0; if (n > 0) { s = this.tr.cps[n - 1]; v = Math.max(this.cpSpeed[n - 1], frame(this.tr, s, this.fr).v * 0.8); }
+    const n = this.cp; this.falls++; let s = START, v = 0; if (n > 0) { s = this.tr.cps[n - 1]; v = Math.max(this.cpSpeed[n - 1], frame(this.tr, s, this.fr).v * 0.8); }
     this.place(s, v); while (this.pad > 0 && this.tr.pads[this.pad - 1].s > s) this.pad--; while (this.blk > 0 && this.tr.blocks[this.blk - 1].s > s) this.blk--;
     this.events.push({ type: 'respawn', s });
   }
@@ -97,10 +97,11 @@ export class Car {
     // Blick und Fahrtrichtung drehen gemeinsam mit.
     const tw = f.tw * f.tw * this.x; if (tw) { const w = -vt * tw / (1 + tw * this.x) * dt, X = x + rx * w, Y = y + ry * w, Z = z + rz * w; rx -= x * w; ry -= y * w; rz -= z * w; x = X; y = Y; z = Z; }
 
-    // Motor: Die Musik gibt das Tempo vor
-    const vmax = f.v * 1.005 + this.boostV; let a = 0;
-    if (inp.brake && !this.sliding && !(inp.gas && Math.abs(st) > 0.25 && vf > SLIDE_V)) a = vf > 0.5 ? -46 : vf > -11 ? -24 : 0; else if (inp.gas) a = vf < vmax ? Math.min(36, (vmax - vf) * 1.7 + 2) : (vmax - vf) * 0.4; else a = -clamp(vf, -1, 1) * 4 - vf * 0.09;
-    if (tr.boost[f.k] === 2 && vf < f.v * 1.08) { a = Math.max(a, 75); if (!this.onStrip) this.events.push({ type: 'strip' }); this.onStrip = true; } else this.onStrip = false;
+    // Motor: Die Musik gibt das Tempo vor. Wer gut fährt, ist ein paar Prozent schneller als der Song, mehr nicht:
+    // So liegt jeder Schlag dort, wo man ihn hört. Wird das Lied schneller oder langsamer, geht das Auto mit.
+    const flow = f.v * (0.985 + 0.0065 * this.boostV), vmax = flow + (f.v < 40 ? f.v * 0.03 + 2 : 0), lead = vf < 1.2 * f.v && (vf > 0.8 * f.v || f.v < 40) ? clamp((tr.v[Math.min(tr.n - 1, f.i + 2)] - tr.v[f.i]) / (2 * DS) * vf, -14, 34) : 0; let a = 0;
+    if (inp.brake && !this.sliding && !(inp.gas && Math.abs(st) > 0.25 && vf > SLIDE_V)) a = vf > 0.5 ? -46 : vf > -11 ? -24 : 0; else if (inp.gas) a = lead + (vf < vmax ? Math.min(36, (vmax - vf) * (f.v < 40 ? 8 - f.v * 0.14 : 2.4)) : (vmax - vf) * 0.9); else a = -clamp(vf, -1, 1) * 4 - vf * 0.09;
+    if (tr.boost[f.k] === 2 && vf < f.v * 1.04) { a = Math.max(a, 75); if (!this.onStrip) this.events.push({ type: 'strip' }); this.onStrip = true; } else this.onStrip = false;
     const gk = stick ? 0.45 : 1; vf += (a - G * gk * y) * dt; vr -= G * gk * ry * dt;
     if (this.sliding) {
       // Reifen rutschen: Kraft quer zur Fahrtrichtung zieht in die Kurve, großer Winkel kostet Tempo
@@ -122,7 +123,7 @@ export class Car {
   }
   endSlide() {
     // Sauber herausgezogen: Die Reifen greifen wieder und schieben an
-    if (this.slideT > 0.55 && this.slideMax > 0.16 && this.speed > SLIDE_V) { const b = clamp(this.slideT * 5, 2.5, 9); this.boostV = Math.min(16, this.boostV + b); this.events.push({ type: 'driftboost', b, time: this.slideT }); }
+    if (this.slideT > 0.55 && this.slideMax > 0.16 && this.speed > SLIDE_V) { const b = clamp(this.slideT * 5, 2.5, 9); this.boostV = Math.min(10, this.boostV + b); this.events.push({ type: 'driftboost', b, time: this.slideT }); }
     this.sliding = false; this.slideT = 0; this.slideMax = 0;
   }
   takeoff() {
@@ -170,7 +171,7 @@ export class Car {
     const loss = clamp((imp - SOFT_IMP) * 0.013, 0, 0.3) + clamp((Math.abs(nose) - 0.3) * 0.4, 0, 0.12) + clamp((Math.abs(yaw) - 0.16) * 0.22, 0, 0.12), k = 1 - loss;
     this.ux = (this.ux - vn * N.x) * k; this.uy = (this.uy - vn * N.y) * k; this.uz = (this.uz - vn * N.z) * k;
     const air = this.airT, real = air > 0.45 && !this.hop, clean = real && loss < 0.012 && Math.abs(yaw) < 0.13, perfect = clean && imp < 7 && Math.abs(yaw) < 0.07;
-    if (air > this.airMax) this.airMax = air; if (clean) this.boostV = Math.min(16, this.boostV + (perfect ? 6 : 3.5)); else if (loss > 0.1) this.combo = 0;
+    if (air > this.airMax) this.airMax = air; if (clean) this.boostV = Math.min(10, this.boostV + (perfect ? 6 : 3.5)); else if (loss > 0.1) this.combo = 0;
     if (air > 0.12) this.events.push({ type: 'land', imp, air, real, good: clean, perfect, yaw, loss: v0 * loss });
     // Sehr harte Landung: Das Auto federt noch einmal hoch
     if (imp > 15) { const b = Math.min(5, (imp - 15) * 0.22 + 1.2); this.ux += N.x * b; this.uy += N.y * b; this.uz += N.z * b; this.hop = true; this.airT = 0; this.airYaw = yaw; return; }
@@ -245,7 +246,7 @@ export class Car {
     const near = this.h < 1.2 && !this.lost;
     while (this.pad < tr.pads.length && tr.pads[this.pad].s <= this.s) {
       const p = tr.pads[this.pad];
-      if (this.s - p.s < 8) { if (near && Math.abs(this.x - p.x) < 2.3) { this.combo++; this.got.add(this.pad); this.hits = this.got.size; if (this.combo > this.best) this.best = this.combo; this.boostV = Math.min(16, this.boostV + 0.9 + Math.min(1, this.combo * 0.06)); this.events.push({ type: 'pad', i: this.pad, combo: this.combo, big: p.big }); } else { if (this.combo > 4) this.events.push({ type: 'miss', combo: this.combo }); this.combo = 0; } }
+      if (this.s - p.s < 8) { if (near && Math.abs(this.x - p.x) < 2.3) { this.combo++; this.got.add(this.pad); this.hits = this.got.size; if (this.combo > this.best) this.best = this.combo; this.boostV = Math.min(10, this.boostV + 0.9 + Math.min(1, this.combo * 0.06)); this.events.push({ type: 'pad', i: this.pad, combo: this.combo, big: p.big }); } else { if (this.combo > 4) this.events.push({ type: 'miss', combo: this.combo }); this.combo = 0; } }
       this.pad++;
     }
     if (this.lost) return;                       // im Fallen zählen weder Checkpoint noch Ziel
@@ -255,13 +256,11 @@ export class Car {
   coast() { const f = this.fr; frame(this.tr, this.s, f); const v = Math.max(0, this.speed - (this.s > this.tr.total - 90 ? 70 : 24) * STEP), s = Math.min(this.tr.total - 6, this.s + v * STEP); this.x *= 0.995; frame(this.tr, s, f); this.s = s; this.px = f.px + f.bx * this.x; this.py = f.py + f.by * this.x; this.pz = f.pz + f.bz * this.x; this.h = 0; this.ground = true; this.ux = f.tx * v; this.uy = f.ty * v; this.uz = f.tz * v; this.fx = f.tx; this.fy = f.ty; this.fz = f.tz; this.nx = f.nx; this.ny = f.ny; this.nz = f.nz; }
 }
 
-// Computerfahrer: fährt die Notenlinie. Liefert die Autorenzeit und prüft, ob die Strecke schaffbar ist.
+// Computerfahrer: fährt das Melodieband. Liefert die Autorenzeit und prüft, ob die Strecke schaffbar ist.
 export class Bot {
-  constructor(tr, skill = 1) { this.tr = tr; this.skill = skill; this.i = 0; this.f = {}; }
+  constructor(tr, skill = 1) { this.tr = tr; this.skill = skill; }
   input(car) {
-    const tr = this.tr, v = Math.max(15, car.speed), look = car.s + v * 0.3; while (this.i > 0 && tr.pads[this.i - 1].s > look) this.i--; while (this.i < tr.pads.length && tr.pads[this.i].s < look) this.i++;
-    const a = tr.pads[this.i - 1], b = tr.pads[this.i]; let x = 0;
-    if (this.skill > 0.5) { if (b && a && b.s - a.s < v * 2.2) x = a.x + (b.x - a.x) * clamp((look - a.s) / (b.s - a.s), 0, 1); else if (b && b.s - look < v * 1.4) x = b.x; else if (a && look - a.s < v * 0.3) x = a.x; }
+    const tr = this.tr, v = Math.max(15, car.speed), look = car.s + v * 0.3, x = this.skill > 0.5 ? tr.line.x[Math.min(tr.n - 1, Math.round(look / DS))] : 0;
     const f = car.fr, fb = car.fx * f.bx + car.fy * f.by + car.fz * f.bz, vb = car.ux * f.bx + car.uy * f.by + car.uz * f.bz, vd = clamp((x - car.x) * 2.6, -9, 9);
     // Beschleunigung, die die Kurve verlangt, minus Lenkhilfe und Schräglage
     const need = v * v * f.kg * (1 - ASSIST);

@@ -1,6 +1,6 @@
 // Spielablauf: Menü, Song laden, Countdown, Rennen, Ergebnis.
 import { World, paletteFor } from './world.js?v=97a1be14';
-import { buildTrack, DS, ELEM_NAMES } from './track.js?v=97a1be14';
+import { buildTrack, DS, KINDS } from './track.js?v=97a1be14';
 import { Car, Bot, STEP, simulate, frame } from './physics.js?v=97a1be14';
 import { unpack, alignBeats, songId } from './analysis.js?v=97a1be14';
 import { b64dec, b64enc, clamp, lerp } from './dmath.js?v=97a1be14';
@@ -39,7 +39,7 @@ const note = t => { $('note').textContent = t || ''; $('note').hidden = !t; };
 function setTrack(song, viz) {
   const tr = buildTrack(song.bp), pal = paletteFor(tr); if (!viz) viz = plainViz(song.bp); tint(pal); world.build(tr, viz, pal); const s = cur = { ...cur, song, tr, viz, pal, dur: tr.t1 - tr.t0 };
   { const r = simulate(tr); song.par = Math.round((r.done ? r.time : s.dur * 0.92) * 10) / 10 * 1000 | 0; }
-  s.par = song.par / 1000; s.medals = [s.par, Math.min(s.par * 1.035, s.dur * 0.985), Math.max(s.dur, s.par * 1.05), Math.max(s.dur * 1.1, s.par * 1.16)];
+  s.par = song.par / 1000; s.medals = [s.par, s.par * 1.014, Math.max(s.dur, s.par * 1.03), Math.max(s.dur, s.par * 1.03) * 1.06];        // Silber: so schnell wie der Song
   attract = { car: new Car(tr), bot: new Bot(tr) }; attract.car.place(tr.len * 0.1, 40); acc = 0; return s;
 }
 function plainViz(bp) { const b = unpack(bp), n = Math.ceil(bp.dur / 200), land = new Uint8Array(n * 12), wave = new Uint8Array(n); let k = 0; for (let i = 0; i < n; i++) { while (k + 1 < b.beats.length && b.beats[k + 1] < i * 200) k++; wave[i] = b.energy[k]; for (let q = 0; q < 12; q++) land[i * 12 + q] = clamp(lerp(b.bass[k], b.tilt[k], q / 11) * 0.8 + ((i * 7 + q * 13) % 5) * 9, 0, 255); } return { step: 0.2, bands: 12, land, wave }; }
@@ -68,8 +68,8 @@ async function openFile(file, demo) {
     a.title = (demo?.title || a.tags.title || base || 'Ohne Titel').slice(0, 120); a.artist = (demo?.artist || a.tags.artist || '').slice(0, 120);
     const r = await store.resolveSong(a, wantedId); if (job !== loadJob) return; let off = 0;
     if (r.song.id !== a.id) off = alignBeats(unpack(a.bp).beats, unpack(r.song.bp).beats, r.shift * 1000).off / 1000;       // andere Datei, gleiche Aufnahme
-    a.viz.off = off; cur = { off, wav: a.wav }; const s = setTrack({ ...r.song, added: r.song.added || Date.now() }, a.viz); snd.load(a.wav); store.keepAudio(s.song.id, file); store.saveSong(s.song);
-    cur.same = r.found && r.song.id !== a.id; cur.wrong = wantedId && wantedId !== s.song.id; wantedId = null; openSong();
+    a.viz.off = off; cur = { off, wav: a.wav }; const s = setTrack({ ...r.song, added: r.song.added || Date.now() }, a.viz); snd.load(a.wav, unpack(r.song.bp).beats.map(b => b / 1000 + off)); store.keepAudio(s.song.id, file); store.saveSong(s.song);
+    for (const o of await store.outdated(s.song.title, s.song.dur)) store.forget(o); cur.same = r.found && r.song.id !== a.id; cur.wrong = wantedId && wantedId !== s.song.id; wantedId = null; openSong();
   } catch (e) { if (job !== loadJob) return; console.warn(e); note(ERR[e.message] || 'Das hat nicht geklappt. Die Datei ließ sich nicht als Musik lesen. Probier eine MP3.'); show('menu'); }
 }
 async function openDemo(key) {
@@ -114,8 +114,11 @@ function drawBoard(ol, best, choose = true) {
 // Wellenform als Karte: Abschnitte getönt, Fortschritt hell
 function drawWave(cv, done, marks) {
   const c = cur, w = cv.clientWidth, h = cv.clientHeight || cv.height, pr = Math.min(2, devicePixelRatio || 1); if (!w) return; if (cv.width !== Math.round(w * pr)) cv.width = Math.round(w * pr); if (cv.height !== Math.round(h * pr)) cv.height = Math.round(h * pr); const g = cv.getContext('2d'); g.setTransform(pr, 0, 0, pr, 0, 0); g.clearRect(0, 0, w, h);
-  const n = Math.floor(w / 4), tr = c.tr; if (!cv._b || cv._b.tr !== tr || cv._b.n !== n) { const a = []; for (let i = 0; i < n; i++) { const s = (i + 0.5) / n * tr.len, k = Math.floor(s / DS), sec = tr.secs.find(q => s < q.s1) || tr.secs.at(-1); a.push([c.viz.wave[world.vizAt(tr.time[k])] / 255, sec.level, tr.el[k]]); } cv._b = { tr, n, a }; }
-  cv._b.a.forEach(([v, lv, e], i) => { const on = i / n <= done, y = Math.max(3, (h - 8) * v); g.globalAlpha = on ? 1 : 0.42; g.fillStyle = e ? css(c.pal.acc) : lv > 1 ? css(c.pal.rail) : css(c.pal.line); g.fillRect(i * 4, h - y, 3, y); }); g.globalAlpha = 1;
+  const n = Math.floor(w / 4), tr = c.tr; if (!cv._b || cv._b.tr !== tr || cv._b.n !== n) { const a = []; for (let i = 0; i < n; i++) { const s = (i + 0.5) / n * tr.len, k = Math.floor(s / DS), sec = tr.secs.find(q => s < q.s1) || tr.secs.at(-1); a.push([c.viz.wave[world.vizAt(tr.time[k])] / 255, sec.kind === 'refrain', tr.el[k]]); } cv._b = { tr, n, a }; }
+  cv._b.a.forEach(([v, lv, e], i) => { const on = i / n <= done, y = Math.max(3, (h - (marks ? 8 : 22)) * v); g.globalAlpha = on ? 1 : 0.42; g.fillStyle = e ? css(c.pal.acc) : lv ? css(c.pal.rail) : css(c.pal.line); g.fillRect(i * 4, h - y, 3, y); }); g.globalAlpha = 1;
+  if (!marks) {        // Songseite: Abschnitte beschriften, wo Platz ist
+    g.font = '650 12px Saira, sans-serif'; g.textBaseline = 'top'; let free = 0; for (const q of tr.secs) { const x = q.s0 / tr.len * w, t = KINDS[q.kind], b = g.measureText(t).width; g.fillStyle = css(c.pal.line); g.globalAlpha = 0.35; if (q.s0 > 0) g.fillRect(x, 0, 1, h); if (x < free || x + b + 5 > w) continue; g.globalAlpha = q.kind === 'refrain' ? 1 : 0.75; if (q.kind === 'refrain') g.fillStyle = css(c.pal.acc); g.fillText(t, x + 5, 0); free = x + b + 12; } g.globalAlpha = 1;
+  }
   if (marks) for (const [p, col, big] of marks) { const x = clamp(p, 0, 1) * w; g.fillStyle = col; g.beginPath(); g.moveTo(x - (big ? 8 : 5), h - (big ? 52 : 46)); g.lineTo(x + (big ? 8 : 5), h - (big ? 52 : 46)); g.lineTo(x, h - (big ? 40 : 38)); g.fill(); g.fillRect(x - 1, h - 42, 2, 42); }
 }
 
@@ -128,8 +131,8 @@ const keys = { left: 0, right: 0, gas: 0, brake: 0, drift: 0 };
 function startRace() {
   if (!cur?.wav) { $('file').click(); return; } snd.unlock(); if (!cur.song.shared) store.registerSong(cur.song); attract = null; $('settings').open && $('settings').close();
   world.clearGhosts();
-  race = { car: new Car(cur.tr), ghosts: [], ref: null, rec: [], state: 'count', count: 3, wait: 0.35, beat: clamp(60 / cur.tr.bpm, 0.36, 0.62), paused: false }; joinGhosts(); acc = 0; world.resetRun(); world.camDir.set(cur.tr.tx[3], cur.tr.ty[3], cur.tr.tz[3]); world.camUp.set(0, 1, 0);
-  snd.cue(cur.tr.t0 + cur.off); $('h-song').textContent = cur.song.title; $('h-sec').textContent = ''; $('h-combo').textContent = $('h-combot').textContent = ''; $('h-lead').textContent = ''; $('h-count').textContent = ''; $('h-cp').className = $('h-msg').className = ''; show('race'); $('view').focus?.(); if (document.activeElement !== document.body) document.activeElement?.blur();
+  race = { car: new Car(cur.tr), ghosts: [], ref: null, sec: -1, rec: [], state: 'count', count: 3, wait: 0.35, beat: 60 / cur.tr.bpm * (cur.tr.bpm > 150 ? 2 : 1), paused: false }; joinGhosts(); acc = 0; world.resetRun(); world.camDir.set(cur.tr.tx[3], cur.tr.ty[3], cur.tr.tz[3]); world.camUp.set(0, 1, 0);
+  snd.cue(cur.tr.t0 + cur.off); $('h-song').textContent = cur.song.title; cur.sec = -1; $('h-sec').textContent = ''; $('h-combo').textContent = $('h-combot').textContent = ''; $('h-lead').textContent = ''; $('h-count').textContent = ''; $('h-cp').className = $('h-msg').className = ''; show('race'); $('view').focus?.(); if (document.activeElement !== document.body) document.activeElement?.blur();
 }
 // Geister einsteigen lassen. Lädt die Bestenliste noch, kommen sie kurz nach dem Start dazu.
 function joinGhosts() {
@@ -140,7 +143,6 @@ function joinGhosts() {
 function stopRace() { if (race) { race = null; snd.pause(); world.clearGhosts(); } }
 function pauseRace(on) { if (!race || race.state === 'end') return; race.paused = on; if (on) { snd.pause(); show('pause'); } else { show('race'); if (race.state === 'go') snd.resume(); last = 0; } }
 const pop = (id, txt, cls = '') => { const e = $(id); e.textContent = txt; e.className = ''; void e.offsetWidth; e.className = 'pop ' + cls; };
-const songAt = car => { const f = car.fr; return f.time; };
 
 function raceStep(dt) {
   const r = race, car = r.car, tr = cur.tr;
@@ -148,11 +150,11 @@ function raceStep(dt) {
   acc += dt; let n = 0; const inp = { steer: (keys.right - keys.left) || pad.steer, gas: keys.gas || pad.gas || touchOn ? 1 : 0, brake: keys.brake || pad.brake, drift: keys.drift || pad.drift }; if (window.MT?.auto) Object.assign(inp, window.MT.auto(car));
   while (acc >= STEP && n++ < 14) { acc -= STEP; car.step(inp); if (!car.done && (car.tick - 1) % 12 === 0) r.rec.push(car.s, car.x, car.h); }
   if (n >= 14) acc = 0; r.inp = inp; for (const e of car.events) onEvent(e, car); car.events.length = 0;
-  if (r.state === 'go') { const f = car.fr; snd.sync(f.time + cur.off, car.speed / Math.max(12, f.v), dt); snd.filter(!car.ground && car.airT > 0.3 && !car.lost, 0.09); snd.engine(car, inp.gas); }
+  if (r.state === 'go') { const f = car.fr; const ratio = car.speed / Math.max(12, f.v); snd.sync(f.time + cur.off, ratio, dt); r.slow = car.t > 2 && ratio < 0.55 ? (r.slow || 0) + dt : 0; snd.filter(car.lost || r.slow > 0.15 || (!car.ground && car.airT > 0.3), 0.07); snd.engine(car, inp.gas); }
 }
 function onEvent(e, car) {
   const tr = cur.tr, r = race;
-  if (e.type === 'pad') { world.hitPad(e.i); world.burst(car, 'pad'); const p = tr.pads[e.i]; snd.tone(snd.note(tr.key, tr.mode, 5 + Math.round(clamp(p.x / 9, -1, 1) * 4 + 1)), 0.3, 0.085, 'triangle'); }
+  if (e.type === 'pad') { world.hitPad(e.i); world.burst(car, 'pad'); const p = tr.pads[e.i]; if (p.k === 1) snd.tone(120, 0.13, 0.22, 'sine', 0.42); else if (p.k === 2) snd.hiss(0.09, 0.16, 2600, 1500, 1.1); else snd.tone(snd.note(tr.key, tr.mode, 5 + Math.round(clamp(p.x / 9, -1, 1) * 4 + 1)), 0.25, 0.06, 'triangle'); }
   if (e.type === 'miss' && e.combo > 7) pop('h-msg', `Serie vorbei: ${e.combo} Noten`);
   if (e.type === 'strip') { world.burst(car, 'boost'); snd.hiss(0.7, 0.3, 300, 3200, 0.8); }
   if (e.type === 'land') {
@@ -187,22 +189,28 @@ function hud(dt) {
   const r = race, car = r.car, tr = cur.tr; if (r.state === 'end' && r.after) return; $('h-time').textContent = fmt(car.done ? car.time : car.t); $('h-kmh').textContent = Math.round(car.speed * 3.6); hudT += dt; if (hudT < 0.1) return; hudT = 0;
   if (car.stuckT > 0.7 && !r.stuck && r.state === 'go') { r.stuck = true; pop('h-msg', touchOn ? 'Bremse halten: rückwärts' : 'S halten: rückwärts, R: letzter Checkpoint', 'hint'); } else if (!car.stuckT) r.stuck = false;
   const lead = car.fr.time - tr.t0 - car.t; if (car.t > 2) { $('h-lead').textContent = `${num(Math.abs(lead))} s ${lead >= 0 ? 'vor' : 'hinter'} dem Song`; $('h-lead').className = lead >= 0 ? 'good' : 'bad'; }
-  $('h-combo').textContent = car.combo > 1 ? car.combo : ''; $('h-combot').textContent = car.combo > 1 ? 'Noten in Folge' : ''; const e = tr.elems.find(q => car.s > q.s0 - car.speed * 1.4 && car.s < q.s1); $('h-sec').textContent = e ? ELEM_NAMES[e.type] : '';
+  $('h-combo').textContent = car.combo > 1 ? car.combo : ''; $('h-combot').textContent = car.combo > 1 ? 'Noten in Folge' : ''; 
   drawWave($('h-wave'), car.s / tr.len, [...r.ghosts.map(g => [g.at(car.t)[0] / tr.len, g.col]), [songPos(car.t) / tr.len, css(cur.pal.cap)], [car.s / tr.len, '#ffffff', 1]]);
 }
 function songPos(t) { const tr = cur.tr, T = tr.t0 + t; let a = 0, b = tr.n - 1; while (b - a > 1) { const m = (a + b) >> 1; if (tr.time[m] <= T) a = m; else b = m; } return Math.min(tr.len, a * DS); }
 
 // ---------- Bildschleife ----------
-let last = 0, acc = 0, beatI = 0, slow = 0, frames = 0; const lv = new Float32Array(12);
-function pulseAt(s) { const B = cur.tr.beats; if (beatI >= B.length - 1 || B[beatI].s > s) beatI = 0; while (beatI + 2 < B.length && B[beatI + 1].s <= s) beatI++; const f = (s - B[beatI].s) / Math.max(1, B[beatI + 1].s - B[beatI].s); return Math.exp(-clamp(f, 0, 1) * 4.5) * (B[beatI].down ? 1 : 0.7); }
+let last = 0, acc = 0, slow = 0, frames = 0; const lv = new Float32Array(12), beatNow = { pulse: 0, down: 0, kick: 0, snare: 0 };
+// Was gerade aus dem Lautsprecher kommt, bestimmt, was leuchtet und wippt. T: Songzeit
+function feel(T) {
+  const tr = cur.tr, B = tr.beats, D = tr.drums; let i = tr._bi || 0; if (!B[i] || B[i].t > T) i = 0; while (i + 1 < B.length && B[i + 1].t <= T) i++; tr._bi = i; const o = beatNow, d = T - B[i].t; o.pulse = d < 0 ? 0 : Math.exp(-d * 7); let q = i; while (q > 0 && !B[q].down) q--; o.down = T < B[q].t ? 0 : Math.exp(-(T - B[q].t) * 5);
+  let j = tr._di || 0; if (!D[j] || D[j].t > T) j = 0; while (j + 1 < D.length && D[j + 1].t <= T) j++; tr._di = j; o.kick = o.snare = 0; for (let k = j; k >= 0 && k > j - 8 && T - D[k].t < 0.5; k--) { if (D[k].t > T) continue; const e = D[k].v * Math.exp(-(T - D[k].t) * 11), n = D[k].k === 1 ? 'kick' : 'snare'; if (e > o[n]) o[n] = e; } return o;
+}
 function loop(now) {
   requestAnimationFrame(loop); if (!cur?.tr) return; const raw = last ? (now - last) / 1000 : 0.016; last = now; const dt = clamp(raw, 0.001, 0.1); readPad();
   let car, mode, shift = 0; const paused = race?.paused;
   if (race) { car = race.car; if (!paused) raceStep(dt); if (!race) return; mode = race.state === 'end' && race.after ? 'orbit' : 'chase'; for (const g of race.ghosts) { const q = g.at(car.t); world.poseGhost(g.mesh, q, g.at(car.t + 0.08), paused ? 0 : dt); if (Math.abs(q[0] - car.s) < 6 && Math.abs(q[1] - car.x) < 2.2) g.mesh.root.visible = false; if (g.mesh.tag && Math.abs(q[0] - car.s) < 6) g.mesh.tag.visible = false; } }
   else if (attract) { car = attract.car; acc += dt; let n = 0; while (acc >= STEP && n++ < 14) { acc -= STEP; car.step(attract.bot.input(car)); } if (n >= 14) acc = 0; for (const e of car.events) { if (e.type === 'pad') { world.hitPad(e.i); world.burst(car, 'pad'); } if (e.type === 'land') world.burst(car, 'land', 4); } car.events.length = 0; if (car.done && car.s > cur.tr.len + 90) { car.restart(); world.resetRun(); } mode = 'orbit'; } else return;
   if (mode === 'orbit' && innerWidth > 760 && view !== 'load') shift = (view === 'pause' ? 0 : 240);
-  const V = cur.viz, vi = world.vizAt(car.fr.time) * 12, e = V.wave[vi / 12] / 255, k = 1 - Math.exp(-14 * dt); for (let i = 0; i < 12; i++) lv[i] += (V.land[vi + i] / 255 - lv[i]) * k;
-  world.update({ car, dt: paused ? 0.0001 : dt, alpha: acc, pulse: pulseAt(car.s) * (0.35 + 0.65 * e), down: 0, energy: e, levels: lv, brake: race?.inp?.brake, mode, shift }); if (race) hud(dt); world.render();
+  const h = race ? snd.heard() : null, now2 = h === null ? car.fr.time : clamp(h - cur.off, cur.tr.t0, cur.tr.t1), ft = feel(now2), si = Math.max(0, cur.tr.secs.findIndex(q => car.s < q.s1));
+  if (si !== cur.sec) { cur.sec = si; world.section?.(si); if (race) { const q = cur.tr.secs[si], e = $('h-sec'); e.textContent = KINDS[q.kind]; e.className = ''; void e.offsetWidth; e.className = 'neu ' + q.kind; } }
+  const V = cur.viz, vi = world.vizAt(now2) * 12, e = V.wave[vi / 12] / 255, k = 1 - Math.exp(-14 * dt); for (let i = 0; i < 12; i++) lv[i] += (V.land[vi + i] / 255 - lv[i]) * k;
+  world.update({ car, dt: paused ? 0.0001 : dt, alpha: acc, pulse: ft.pulse * (0.35 + 0.65 * e), down: ft.down * (0.35 + 0.65 * e), kick: ft.kick, snare: ft.snare, energy: e, levels: lv, sec: si, brake: race?.inp?.brake, mode, shift }); if (race) hud(dt); world.render();
   // Bildqualität automatisch senken, wenn der Rechner nicht mitkommt
   if (prefs.get('qual', 'auto') === 'auto' && !paused && !document.hidden) { frames++; if (raw > 0.027) slow++; if (frames >= 80) { if (slow > 44 && world.quality > 0) world.setQuality(world.quality - 1); frames = slow = 0; } }
 }
@@ -229,7 +237,7 @@ function fillDemos(cols) { $('demos').replaceChildren(...DEMOS.map(([k, t, d]) =
 let libJob = 0;
 async function fillLibrary() {
   const j = ++libJob, { songs, online } = await store.library(); if (j !== libJob) return; $('net').textContent = online ? '' : 'Bestenliste offline'; $('lib').hidden = !songs.length;
-  $('songs').replaceChildren(...songs.slice(0, 60).map(s => { const l = el('li'), b = el('button'); b.type = 'button'; b.append(el('b', '', s.title), el('span', 't', s.mine ? fmt(s.mine) : fmt(s.dur / 1000, 0)), el('span', '', s.artist || ' '), el('span', 't', s.rank ? `Platz ${s.rank} von ${s.players}` : s.bestName ? `${s.bestName}: ${fmt(s.best)}` : s.mine ? 'deine Zeit' : 'noch nicht gefahren')); b.onclick = () => { snd.unlock(); openKnown(s.id); }; l.append(b); return l; }));
+  $('songs').replaceChildren(...songs.slice(0, 60).map(s => { const l = el('li'), b = el('button'); b.type = 'button'; b.append(el('b', '', s.title), el('span', 't', s.mine ? fmt(s.mine) : fmt(s.dur / 1000, 0)), el('span', '', s.artist || ' '), el('span', 't', s.rank ? `Platz ${s.rank} von ${s.players}` : s.bestName ? `${s.bestName}: ${fmt(s.best)}` : s.mine ? 'deine Zeit' : s.old ? 'neue Strecke' : 'noch nicht gefahren')); b.onclick = () => { snd.unlock(); openKnown(s.id); }; l.append(b); return l; }));
 }
 $('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); };
 let over = 0; addEventListener('dragenter', e => { e.preventDefault(); over++; document.body.classList.add('over'); }); addEventListener('dragleave', () => { if (--over <= 0) { over = 0; document.body.classList.remove('over'); } }); addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); over = 0; document.body.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) openFile(f); else note('Aus Spotify oder dem Browser lässt sich kein Ton herausziehen. Du brauchst den Song als Datei, zum Beispiel als MP3.'); });

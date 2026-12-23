@@ -3,7 +3,7 @@
 // Das Ergebnis ("Bauplan") besteht nur aus ganzen Zahlen und ist wenige Kilobyte groß.
 import { PI, dsin, dcos, dlog2, dexp2, makeFFT, hann, hashBytes, clamp, b64enc, b64dec } from './dmath.js?v=97a1be14';
 
-export const ANALYSIS_VERSION = 1;
+export const ANALYSIS_VERSION = 2;
 const HOP = 256, WIN = 1024;          // bei rund 22 kHz: 11,6 ms Raster
 const BANDS = 24;
 const MEL_LO = 50, MEL_N = 37;        // Melodie von D3 bis D6
@@ -85,7 +85,7 @@ export function analyze(channels, sampleRate, progress = () => {}) {
 
   // 2) Anschläge (Spectral Flux) in Bass, Mitten, Höhen
   const LOWB = 7, MIDB = 15;
-  const on = new Float64Array(T), onLow = new Float64Array(T);
+  const on = new Float64Array(T), onLow = new Float64Array(T), onSn = new Float64Array(T);
   for (let t = 2; t < T; t++) {
     let lo = 0, mi = 0, hi = 0;
     for (let b = 0; b < BANDS; b++) {
@@ -93,7 +93,7 @@ export function analyze(channels, sampleRate, progress = () => {}) {
       let m = spec[q]; if (b > 0 && spec[q - 1] > m) m = spec[q - 1]; if (b < BANDS - 1 && spec[q + 1] > m) m = spec[q + 1];
       const d = c - m; if (d > 0) { if (b < LOWB) lo += d; else if (b < MIDB) mi += d; else hi += d; }
     }
-    on[t] = lo * 1.4 + mi + hi * 0.8; onLow[t] = lo;
+    on[t] = lo * 1.4 + mi + hi * 0.8; onLow[t] = lo; onSn[t] = Math.sqrt(mi * hi);          // Snare und Klatschen treffen Mitten und Höhen zugleich
   }
   const mean = boxSmooth(on, Math.floor(fps * 0.6)), env = new Float64Array(T);
   let va = 0; for (let t = 0; t < T; t++) { const d = on[t] - mean[t]; env[t] = d > 0 ? d : 0; va += env[t] * env[t]; }
@@ -150,8 +150,11 @@ export function analyze(channels, sampleRate, progress = () => {}) {
   if (beats.length < 4) { beats = []; for (let t = 0; t < durMs; t += pMs) beats.push(t); }
   while (beats[0] - pMs > 0) beats.unshift(beats[0] - pMs);
   while (beats[beats.length - 1] + pMs < durMs) beats.push(beats[beats.length - 1] + pMs);
-  beats = beats.map(b => Math.floor(b + 0.5));
+  beats = beats.map(b => Math.max(0, Math.floor(b - 7 + 0.5)));      // der Anschlag wird im Raster rund 7 ms zu spät erkannt
   const nb = beats.length;
+  // Achtel gerade oder triolisch? Danach richtet sich das Raster der Noten
+  const lenOf = i => (i + 1 < nb ? beats[i + 1] : beats[i] + pMs) - beats[i], frac = q => { let s = 0; for (let i = 0; i < nb; i++) { const f = clamp(Math.floor(((beats[i] + q * lenOf(i) + 7) / 1000 * sr - WIN / 2) / HOP + 0.5), 1, T - 2); s += Math.max(env[f - 1], env[f], env[f + 1]); } return s / nb; };
+  const sub = pMs > 330 && frac(2 / 3) > 1.35 * Math.max(frac(1 / 2), frac(3 / 4)) ? 3 : 4;
   progress(0.6);
 
   // 5) Töne: Melodie und Harmonie aus einem feinen Spektrum
@@ -187,7 +190,7 @@ export function analyze(channels, sampleRate, progress = () => {}) {
   const msToF = ms => clamp(Math.floor((ms / 1000 * sr - WIN / 2) / HOP + 0.5), 0, T - 1);
   const msToF2 = ms => clamp(Math.floor((ms / 1000 * sr - W2 / 2) / H2 + 0.5), 0, T2 - 1);
   const bspec = new Float64Array(nb * BANDS), bl = new Float64Array(nb), bass = new Float64Array(nb), hiE = new Float64Array(nb);
-  const bright = new Float64Array(nb), dens = new Float64Array(nb), hits = new Float64Array(nb * 4), low = new Float64Array(nb), bchr = new Float64Array(nb * 12);
+  const bright = new Float64Array(nb), dens = new Float64Array(nb), hits = new Float64Array(nb * 4), kik = new Float64Array(nb * 4), snr = new Float64Array(nb * 4), low = new Float64Array(nb), bchr = new Float64Array(nb * 12);
   for (let i = 0; i < nb; i++) {
     const a = msToF(beats[i]), b = Math.max(a + 1, msToF(i + 1 < nb ? beats[i + 1] : beats[i] + pMs));
     let s = 0, n = b - a;
@@ -197,9 +200,9 @@ export function analyze(channels, sampleRate, progress = () => {}) {
     for (let k = 0; k < BANDS; k++) { const v = bspec[i * BANDS + k]; if (k < LOWB) lo += v / LOWB; if (k >= MIDB) hi += v / (BANDS - MIDB); num += v * k; den += v; }
     bass[i] = lo; hiE[i] = hi; bright[i] = den > 0.5 ? num / den : 8;
     for (let q = 0; q < 4; q++) {
-      const c = beats[i] + (q / 4) * ((i + 1 < nb ? beats[i + 1] : beats[i] + pMs) - beats[i]), f = msToF(c); let m = 0;
+      if (q >= sub) break; const c = beats[i] + 7 + (q / sub) * lenOf(i), f = msToF(c); let m = 0;
       for (let t = Math.max(0, f - 3); t <= Math.min(T - 1, f + 3); t++) if (env[t] > m) m = env[t];
-      hits[i * 4 + q] = m; if (q === 0) { let l = 0; for (let t = Math.max(0, f - 3); t <= Math.min(T - 1, f + 3); t++) if (onLow[t] > l) l = onLow[t]; low[i] = l; }
+      hits[i * 4 + q] = m; for (let t = Math.max(0, f - 3); t <= Math.min(T - 1, f + 3); t++) { if (onLow[t] > kik[i * 4 + q]) kik[i * 4 + q] = onLow[t]; if (onSn[t] > snr[i * 4 + q]) snr[i * 4 + q] = onSn[t]; } if (q === 0) { let l = 0; for (let t = Math.max(0, f - 3); t <= Math.min(T - 1, f + 3); t++) if (onLow[t] > l) l = onLow[t]; low[i] = l; }
     }
     const c1 = msToF2(beats[i]), c2 = Math.max(c1 + 1, msToF2(i + 1 < nb ? beats[i + 1] : beats[i] + pMs)); let cs = 0;
     for (let t = c1; t < c2; t++) for (let k = 0; k < 12; k++) { const v = chr[Math.min(t, T2 - 1) * 12 + k]; bchr[i * 12 + k] += v; }
@@ -223,8 +226,9 @@ export function analyze(channels, sampleRate, progress = () => {}) {
     for (let k = Math.max(0, m - 9); k <= Math.min(MEL_N - 1, m + 9); k++) { const c = V[(h - 1) * MEL_N + k] - 0.05 * Math.abs(k - m); if (c > v) { v = c; bi = k; } }
     V[h * MEL_N + m] = v + em[h * MEL_N + m]; B[h * MEL_N + m] = bi;
   }
-  const mel = new Uint8Array(nh);
+  const mel = new Uint8Array(nh);      // untere 6 Bit: Ton, obere 2 Bit: wie deutlich er zu hören ist
   { let m = 0; for (let k = 1; k < MEL_N; k++) if (V[(nh - 1) * MEL_N + k] > V[(nh - 1) * MEL_N + m]) m = k; for (let h = nh - 1; h >= 0; h--) { mel[h] = m; m = B[h * MEL_N + m]; } }
+  { const cl = new Float64Array(nh); for (let h = 0; h < nh; h++) { let s = 0; for (let k = 0; k < MEL_N; k++) s += em[h * MEL_N + k]; const f = msToF(beats[h >> 1] + (h & 1 ? 0.75 : 0.25) * lenOf(h >> 1)); cl[h] = em[h * MEL_N + mel[h]] - s / MEL_N; if (loud[f] < 0.02) cl[h] = 0; } const a = quantile(cl, 0.2), b = quantile(cl, 0.85); for (let h = 0; h < nh; h++) mel[h] |= clamp(Math.floor((cl[h] - a) / Math.max(0.05, b - a) * 3 + 0.8), cl[h] > 0.2 ? 1 : 0, 3) << 6; }
 
   // 7) Dreier- oder Vierertakt, und wo die Eins liegt
   const chg = new Float64Array(nb);
@@ -284,6 +288,9 @@ export function analyze(channels, sampleRate, progress = () => {}) {
   const hN = quantile(hits, 0.93) || 1, hit = new Uint8Array(nb * 2);
   for (let i = 0; i < nb; i++) { const v = q => clamp(Math.floor(hits[i * 4 + q] / hN * 15 + 0.5), 0, 15); hit[i * 2] = v(0) * 16 + v(1); hit[i * 2 + 1] = v(2) * 16 + v(3); }
 
+  const kN = quantile(kik, 0.94) || 1, sN = quantile(snr, 0.95) || 1, drum = new Uint8Array(nb * 4);
+  for (let i = 0; i < nb * 4; i++) drum[i] = clamp(Math.floor(kik[i] / kN * 13 + 0.5), 0, 15) << 4 | clamp(Math.floor(snr[i] / sN * 13 + 0.5), 0, 15);
+
   // 10) Abschnitte beschriften: gleicher Klang = gleicher Buchstabe
   const secs = [], reps = [];
   for (let s = 0; s + 1 < cuts.length; s++) {
@@ -318,8 +325,8 @@ export function analyze(channels, sampleRate, progress = () => {}) {
 
   const bp = {
     v: ANALYSIS_VERSION, dur: Math.floor(durMs + 0.5), bpm: Math.floor(600 * 1000 * 60 / pMs / 60 + 0.5) / 10 * 1, meter, phase, key, mode,
-    drive: q255(drive), first, last,
-    beats: packBeats(beats), energy: b64enc(energy), bass: b64enc(bas), tilt: b64enc(tilt), rhythm: b64enc(rhythm), mel: b64enc(mel), hit: b64enc(hit), root: b64enc(root),
+    drive: q255(drive), first, last, sub,
+    beats: packBeats(beats), energy: b64enc(energy), bass: b64enc(bas), tilt: b64enc(tilt), rhythm: b64enc(rhythm), mel: b64enc(mel), hit: b64enc(hit), drum: b64enc(drum), root: b64enc(root),
     secs: secs.map(s => [s.bar, s.len, s.e, s.label, s.drop]),
   };
   bp.bpm = Math.floor(60000 / pMs * 10 + 0.5) / 10;
@@ -335,12 +342,12 @@ function packBeats(b) { const u = new Uint32Array(b); return b64enc(new Uint8Arr
 export function unpack(bp) {
   const u8 = b64dec(bp.beats), beats = new Uint32Array(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength));
   return {
-    ...bp, beats: Array.from(beats), energy: b64dec(bp.energy), bass: b64dec(bp.bass), tilt: b64dec(bp.tilt), rhythm: b64dec(bp.rhythm), mel: b64dec(bp.mel), hit: b64dec(bp.hit), root: b64dec(bp.root),
+    ...bp, beats: Array.from(beats), energy: b64dec(bp.energy), bass: b64dec(bp.bass), tilt: b64dec(bp.tilt), rhythm: b64dec(bp.rhythm), mel: b64dec(bp.mel).map(m => m & 63), melc: b64dec(bp.mel).map(m => m >> 6), hit: b64dec(bp.hit), drum: b64dec(bp.drum), root: b64dec(bp.root),
     secs: bp.secs.map(s => ({ bar: s[0], len: s[1], e: s[2], label: s[3], drop: s[4] })),
   };
 }
 export function songId(bp) {
-  const s = JSON.stringify([bp.v, bp.meter, bp.phase, bp.first, bp.last, bp.beats, bp.energy, bp.bass, bp.tilt, bp.rhythm, bp.mel, bp.hit, bp.root, bp.secs]);
+  const s = JSON.stringify([bp.v, bp.meter, bp.phase, bp.first, bp.last, bp.beats, bp.energy, bp.bass, bp.tilt, bp.rhythm, bp.mel, bp.hit, bp.drum, bp.sub, bp.root, bp.secs]);
   return hashBytes(new TextEncoder().encode(s));
 }
 

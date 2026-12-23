@@ -8,20 +8,19 @@ Ein Rennspiel im Browser. Du wirfst einen Song hinein, das Spiel hört ihn sich 
 
 | Im Song | Auf der Strecke |
 | --- | --- |
-| Takt | Abstand der Noten und Querlinien, jede Figur dauert ganze Takte |
-| Tempo und Lautstärke | Grundtempo des Autos |
-| Tiefe Töne, viel Bass | breite Straße |
-| Hohe Töne | schmale Straße |
-| Melodie steigt oder fällt | die Straße steigt oder fällt, die Noten liegen weiter rechts oder links |
-| Drop | Anstieg, dann der große Sprung oder Sturzflug |
-| Laute Stellen mit viel Bass | Loopings |
-| Helle Stellen | Fassrollen |
-| Akkordwechsel | Steilkurven |
-| Harter Rhythmus | Sprünge |
-| Die Eins in lauten Teilen | Sperren vom Rand her. Die Pfeile zeigen auf die freie Seite |
-| Tonart und Stimmung | Farben und Tageszeit |
+| Takt | Jede Kurve schlägt auf einer Eins um, jedes Kunststück beginnt auf einer Eins. Man lenkt im Takt |
+| Jeder Schlag | ein Paar Lichtpfosten am Rand, auf der Eins im Refrain ein ganzer Bogen. Sie blitzen, wenn du durchfährst |
+| Bassdrum, Snare, Töne | drei Arten von Feldern auf der Straße, genau dort, wo der Schlag im Song sitzt |
+| Melodie | ein leuchtendes Band auf der Straße: hohe Töne rechts, tiefe links. Steigt sie, geht es nach rechts und bergauf, fällt sie, nach links und bergab |
+| Strophe, Aufbau, Refrain, Pause | fahren sich verschieden und sehen verschieden aus. Kehrt der Refrain wieder, kehren auch seine Kurven und Kunststücke wieder |
+| Drop | vorher bergauf, die Straße wird enger, die Bögen kommen dichter, dann der Sprung. Die Landung liegt auf dem Drop, und ein Turbo schiebt an |
+| Lautstärke | Tempo des Autos, Härte der Kurven, Publikum |
+| Hohe und tiefe Töne | hohe machen die Straße schmal, tiefe machen sie breit |
+| Laute Stellen mit viel Bass, helle Stellen, Akkordwechsel, harter Rhythmus | Loopings, Fassrollen, Steilkurven, Wellen und Sprünge |
+| Trommelschläge lauter Teile | Sperren, abwechselnd links und rechts. Die Pfeile zeigen auf die freie Seite |
+| Tonart und Stimmung | Tageszeit im Stadion |
 
-Die Musik folgt dem Auto: Wer schneller fährt als geplant, hört den Song etwas schneller, die Tonhöhe bleibt gleich. Wer im Takt bleibt, kommt genau mit dem Song ins Ziel.
+Der Song läuft in seinem eigenen Tempo, und das Auto fährt darauf wie auf Schienen in der Zeit: Was man hört, ist immer genau das, worüber man gerade fährt. Kleine Unterschiede gleicht das Spiel unhörbar aus. Bleibt man hängen, hält der Song den Schlag im Takt fest, bis es weitergeht. Wer sauber fährt, ist ein paar Sekunden vor dem Song im Ziel.
 
 ## Steuerung
 
@@ -64,7 +63,8 @@ Reine statische Seite ohne Bauschritt: `index.html`, `css/`, `js/`. Lokal starte
 | `js/track.js` | Bauplan in Strecke übersetzen |
 | `js/physics.js` | Fahrphysik und Computerfahrer für die Platin-Zeit |
 | `js/world.js`, `js/car.js` | 3D-Darstellung |
-| `js/audio.js` | Musik an das Auto koppeln, Geräusche |
+| `js/tape.js` | Tonband im Audio-Thread: hält den Song auf wenige Millisekunden genau am Auto |
+| `js/audio.js` | Musik starten und führen, Geräusche |
 | `js/store.js` | Bestzeiten im Browser und in der gemeinsamen Datenbank |
 | `js/main.js` | Menü, Rennen, Ergebnis |
 | `werkzeug/version.mjs` | vor jedem Veröffentlichen aufrufen: stempelt alle Dateien, damit Browser nie alte und neue mischen |

@@ -1,6 +1,6 @@
 // Speicher: Bestzeiten liegen sofort im Browser und wandern dann in die gemeinsame Bestenliste (Supabase).
 // Fällt das Netz aus, spielt sich alles lokal ab, und offene Zeiten werden später nachgereicht.
-import { compareFp, songId } from './analysis.js?v=97a1be14';
+import { compareFp, songId, ANALYSIS_VERSION } from './analysis.js?v=97a1be14';
 import { buildTrack } from './track.js?v=97a1be14';
 
 const URL_ = 'https://sndupxzmskgpkbrmknpx.supabase.co/rest/v1/rpc/';
@@ -39,7 +39,7 @@ export const me = {
 
 // ---- Songs: Gibt es diese Aufnahme schon? ----
 const same = (s, a) => { if (s.id === a.id) return { ber: 0, shift: 0 }; if (Math.abs(s.dur - a.bp.dur) > 9000) return null; try { const c = compareFp(s.fp, a.fp); return c.ber < SAME ? c : null; } catch { return null; } };
-export const usable = s => { try { if (songId(s.bp) !== s.id || s.bp.dur !== s.dur) return false; const tr = buildTrack(s.bp); return tr.len > 100 && tr.pads.length > 0; } catch { return false; } };      // kaputte Einträge überspringen
+export const usable = s => { try { if (s.bp.v !== ANALYSIS_VERSION || songId(s.bp) !== s.id || s.bp.dur !== s.dur) return false; const tr = buildTrack(s.bp); return tr.len > 100 && tr.pads.length > 0; } catch { return false; } };      // kaputte Einträge überspringen
 export async function resolveSong(a, want) {       // a: Analyse der eigenen Datei
   const own = { id: a.id, title: a.title, artist: a.artist, dur: a.bp.dur, bp: a.bp, fp: a.fp }; let online = false;
   const pick = async (l, full) => { for (const s of l) { const c = same(s, a); if (!c) continue; const x = s.id === a.id ? { ...own, title: s.title, artist: s.artist } : await full(s); if (x && (x.id === a.id || usable(x))) return { song: x, shift: c.shift, found: true }; } return null; };
@@ -73,17 +73,23 @@ async function push(id, r) {
   await me.ensure(); const q = (await rpc('submit_score', { p_secret: me.secret, p_song: id, p_time: Math.round(r.time * 1000), p_splits: r.splits.map(x => Math.round(x * 1000)), p_hits: r.hits, p_falls: r.falls, p_ghost: r.ghost }))[0];
   const b = await best(id); if (b && b.time === r.time) await set('best:' + id, { ...b, pending: false }); return { rank: q?.rank, total: q?.total };
 }
-export async function flush() { for (const k of await keys('best:')) { const b = await get(k), id = k.slice(5); if (b?.pending) { try { const s = await get('song:' + id); if (s) await send(s, b); } catch (e) { if (!(e.status >= 400 && e.status < 500)) return; } } } }
+export async function flush() { for (const k of await keys('best:')) { const b = await get(k), id = k.slice(5); if (b?.pending) { try { const s = await get('song:' + id); if (s?.bp?.v === ANALYSIS_VERSION) await send(s, b); } catch (e) { if (!(e.status >= 400 && e.status < 500)) return; } } } }
 export const leaderboard = id => rpc('leaderboard', { p_song: id });
 export const ghostOf = async (id, player) => (await rpc('get_ghost', { p_song: id, p_player: player }))[0];
 
+// Stammt eine Strecke vom Server noch aus einer früheren Fassung des Streckenbauers? Die Antwort ändert sich nie, einmal fragen reicht
+async function current(id) { let v = await get('v:' + id); if (v === undefined) { const s = (await rpc('get_song', { p_id: id }))[0]; v = s?.bp?.v; if (v === undefined) return false; await set('v:' + id, v); } return v === ANALYSIS_VERSION; }
 export async function library() {              // eigene Songs plus alles, was Freunde gefahren sind
-  const out = new Map(); for (const k of await keys('song:')) { const s = await get(k); if (!s) continue; const b = await best(s.id); out.set(s.id, { id: s.id, title: s.title, artist: s.artist, dur: s.dur, par: s.par, mine: b?.time, last: b?.date || s.added || 0 }); }
-  let online = true; try { for (const r of await rpc('song_list', { p_secret: me.secret })) { const o = out.get(r.id) || { id: r.id, title: r.title, artist: r.artist, dur: r.dur_ms, par: r.par_ms, last: 0 }; o.players = r.players; o.best = r.best_ms / 1000; o.bestName = r.best_name; o.rank = r.my_rank; if (r.my_ms && !(o.mine < r.my_ms / 1000)) o.mine = r.my_ms / 1000; o.last = Math.max(o.last, Date.parse(r.last_at)); out.set(r.id, o); } } catch { online = false; }
+  const out = new Map(); for (const k of await keys('song:')) { const s = await get(k); if (!s) continue;
+    if (s.bp?.v !== ANALYSIS_VERSION) { if ((await audioIds()).has(s.id)) out.set(s.id, { id: s.id, title: s.title, artist: s.artist, dur: s.dur, last: s.added || 0, old: true }); continue; }      // Strecke aus einer früheren Fassung: aus der Tondatei neu bauen
+    const b = await best(s.id); out.set(s.id, { id: s.id, title: s.title, artist: s.artist, dur: s.dur, par: s.par, mine: b?.time, last: b?.date || s.added || 0 }); }
+  let online = true; try { const list = await rpc('song_list', { p_secret: me.secret }), now = await Promise.all(list.map(r => out.has(r.id) ? !out.get(r.id).old : current(r.id))); for (const [i, r] of list.entries()) { if (!now[i]) continue; const o = out.get(r.id) || { id: r.id, title: r.title, artist: r.artist, dur: r.dur_ms, par: r.par_ms, last: 0 }; o.players = r.players; o.best = r.best_ms / 1000; o.bestName = r.best_name; o.rank = r.my_rank; if (r.my_ms && !(o.mine < r.my_ms / 1000)) o.mine = r.my_ms / 1000; o.last = Math.max(o.last, Date.parse(r.last_at)); out.set(r.id, o); } } catch { online = false; }
   return { songs: [...out.values()].sort((a, b) => b.last - a.last), online };
 }
 
 // ---- Tondateien bleiben auf diesem Rechner, damit man nicht jedes Mal neu suchen muss ----
 export async function keepAudio(id, file) { await set('audio:' + id, file); const l = (await get('audiolist') || []).filter(x => x !== id); l.push(id); while (l.length > 40) await del('audio:' + l.shift()); await set('audiolist', l); }
+export async function outdated(title, dur) { const o = []; for (const k of await keys('song:')) { const s = await get(k); if (s && s.bp?.v !== ANALYSIS_VERSION && s.title === title && s.dur === dur) o.push(s.id); } return o; }      // dieselbe Datei aus einer früheren Fassung
+export const forget = async id => { await del('song:' + id); await del('audio:' + id); };
 export const audioOf = id => get('audio:' + id);
 export const audioIds = async () => new Set(await get('audiolist') || []);

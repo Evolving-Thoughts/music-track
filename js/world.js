@@ -1,10 +1,10 @@
 // Alles, was man sieht: Straße, Equalizer-Stadt, Himmel, Tore, Noten, Funken, Kamera.
-import * as T from '../vendor/three.min.js';
-import { DS, E } from './track.js';
-import { frame, surface } from './physics.js';
-import { makeCar, poseCar, springBody } from './car.js';
-import { roadAt, COLS } from './road.js';
-import { clamp, lerp, smooth, rng } from './dmath.js';
+import * as T from '../vendor/three.min.js?v=7fff7fbf';
+import { DS, E } from './track.js?v=97a1be14';
+import { frame, surface } from './physics.js?v=97a1be14';
+import { makeCar, poseCar, springBody } from './car.js?v=97a1be14';
+import { roadAt, COLS } from './road.js?v=97a1be14';
+import { clamp, lerp, smooth, rng } from './dmath.js?v=97a1be14';
 
 // Jede Tonart bekommt ihre eigene Tageszeit
 export const PALETTES = [

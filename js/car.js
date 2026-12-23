@@ -1,7 +1,7 @@
 // Das Auto: ein flacher Renner mit freistehenden Rädern, komplett aus Kurven gebaut.
-import * as T from '../vendor/three.min.js';
-import { roadAt } from './road.js';
-import { clamp } from './dmath.js';
+import * as T from '../vendor/three.min.js?v=7fff7fbf';
+import { roadAt } from './road.js?v=97a1be14';
+import { clamp } from './dmath.js?v=97a1be14';
 
 // Haut über eine Reihe von Querschnitten ziehen: [z, halbe Breite, unten, oben, Rundung]
 function loft(secs, n = 20) {

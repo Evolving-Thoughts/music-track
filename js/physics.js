@@ -3,8 +3,8 @@
 // und Abtrieb gehalten, hebt an Rampen ab und fällt herunter, wenn es die Straße verpasst.
 // Für Zusammenstöße ist es ein starrer Kasten mit Masse und Drehträgheit: Treffer an der Ecke drehen es weg,
 // Treffer von vorn halten es an.
-import { clamp } from './dmath.js';
-import { G, DS, E } from './track.js';
+import { clamp } from './dmath.js?v=97a1be14';
+import { G, DS, E } from './track.js?v=97a1be14';
 
 export const STEP = 1 / 120;
 const STEER_A = 41, GRIP = 64, DOWN = 7, ASSIST = 0.36;

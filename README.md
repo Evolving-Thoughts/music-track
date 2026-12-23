@@ -67,6 +67,7 @@ Reine statische Seite ohne Bauschritt: `index.html`, `css/`, `js/`. Lokal starte
 | `js/audio.js` | Musik an das Auto koppeln, Geräusche |
 | `js/store.js` | Bestzeiten im Browser und in der gemeinsamen Datenbank |
 | `js/main.js` | Menü, Rennen, Ergebnis |
+| `werkzeug/version.mjs` | vor jedem Veröffentlichen aufrufen: stempelt alle Dateien, damit Browser nie alte und neue mischen |
 | `db/schema.sql` | Tabellen und Funktionen der Datenbank (Supabase) |
 
 Wer die Streckenerzeugung in `analysis.js`, `track.js` oder `physics.js` ändert, verändert damit alle Strecken. Alte Bestzeiten passen dann nicht mehr.

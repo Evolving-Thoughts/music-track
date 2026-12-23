@@ -78,3 +78,5 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 18px;margin-top:8px;font-
 @media(max-width:720px){#h-time{font-size:34px}#h-kmh{font-size:52px}#h-combo{font-size:38px}.sheet{width:100%;box-shadow:none}#demos{grid-template-columns:1fr}#demos button{min-height:52px}.logo{font-size:clamp(46px,15vw,64px)}body[data-view=song] .sheet,body[data-view=end] .sheet{background:color-mix(in srgb,var(--road) 90%,transparent)}}
 @media(max-height:560px){#h-count{top:14%}.mid{top:10%}#touch [data-k=drift],#touch [data-k=brake]{bottom:84px}body.touch .br{bottom:auto;top:78px}#touch [data-k=respawn],#touch [data-k=pause]{top:8px}.tr{display:none}}
 @media(prefers-reduced-motion:reduce){.dash,.fl{animation:none}}
+#build{margin-top:8px;font-size:13px}
+#neu{position:fixed;z-index:5;left:50%;top:14px;transform:translateX(-50%);background:var(--acc);color:#15131a;max-width:calc(100vw - 28px)}body[data-view=race] #neu,body[data-view=pause] #neu,body[data-view=load] #neu{display:none}

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de" data-v="97a1be14" data-am="2026-12-23T14:52Z">
 <head>
 <meta charset="utf-8">
 <title>Music Track</title>
@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#1d1a24">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/saira-latin-wdth-italic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=97a1be14">
 </head>
 <body data-view="menu">
 <canvas id="view" aria-label="3D-Ansicht der Strecke"></canvas>
@@ -24,7 +24,9 @@
   <section aria-labelledby="h-demo"><h2 id="h-demo">Sofort losfahren</h2><div id="demos"></div></section>
   <section aria-labelledby="h-lib" id="lib" hidden><h2 id="h-lib">Gefahrene Songs</h2><ul id="songs"></ul></section>
   <footer><button id="b-set" class="link" type="button">Einstellungen</button><span id="net"></span></footer>
+  <p id="build" class="hint"></p>
 </main>
+<button id="neu" type="button" hidden>Es gibt eine neue Fassung des Spiels. Jetzt laden</button>
 
 <section id="load" class="sheet" aria-live="polite">
   <h2 id="l-title">Song wird gelesen</h2><div class="bar"><i id="l-bar"></i></div><p id="l-text">Datei öffnen</p>
@@ -81,6 +83,6 @@
 </form></dialog>
 <div id="flash"></div>
 <noscript>Music Track braucht JavaScript.</noscript>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=97a1be14"></script>
 </body>
 </html>

@@ -1,11 +1,11 @@
 // Spielablauf: Menü, Song laden, Countdown, Rennen, Ergebnis.
-import { World, paletteFor } from './world.js';
-import { buildTrack, DS, ELEM_NAMES } from './track.js';
-import { Car, Bot, STEP, simulate, frame } from './physics.js';
-import { unpack, alignBeats, songId } from './analysis.js';
-import { b64dec, b64enc, clamp, lerp } from './dmath.js';
-import { Sound } from './audio.js';
-import * as store from './store.js';
+import { World, paletteFor } from './world.js?v=97a1be14';
+import { buildTrack, DS, ELEM_NAMES } from './track.js?v=97a1be14';
+import { Car, Bot, STEP, simulate, frame } from './physics.js?v=97a1be14';
+import { unpack, alignBeats, songId } from './analysis.js?v=97a1be14';
+import { b64dec, b64enc, clamp, lerp } from './dmath.js?v=97a1be14';
+import { Sound } from './audio.js?v=97a1be14';
+import * as store from './store.js?v=97a1be14';
 
 const $ = id => document.getElementById(id), { prefs, me } = store, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const DEMOS = [['vollgas', 'Vollgas', 'schnell, zwei Drops'], ['wolkenbahn', 'Wolkenbahn', 'ruhig und weit'], ['neonjagd', 'Neonjagd', 'Drum and Bass']];
@@ -14,6 +14,7 @@ const fmt = (t, d = 2) => { const s = Math.round(t * 10 ** d) / 10 ** d, m = Mat
 const num = (x, d = 1) => x.toFixed(d).replace('.', ',');
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
 const css = h => '#' + h.toString(16).padStart(6, '0');
+const BUILD = document.documentElement.dataset, V = BUILD.v ? '?v=' + BUILD.v : '';
 
 const world = new World($('view')), snd = new Sound();
 snd.vol = { music: prefs.get('vMusic', 90) / 100, fx: prefs.get('vFx', 60) / 100 }; snd.follow = prefs.get('follow', true); world.camMode = prefs.get('cam', 0);
@@ -22,8 +23,15 @@ let view = 'menu', cur = null, race = null, attract = null, picked = new Map(), 
 // ---------- Ansichten ----------
 function show(v) {
   view = v; document.body.dataset.view = v; if (v !== 'race') snd.quiet();
-  if (v === 'menu') { if (cur?.tr && !race && !attract) { attract = { car: new Car(cur.tr), bot: new Bot(cur.tr) }; world.clearGhosts(); world.resetRun(); } fillLibrary(); $('note').hidden = !$('note').textContent; } const s = document.querySelector('.sheet#' + v); if (s) { s.scrollTop = 0; }
+  if (v === 'menu') { if (cur?.tr && !race && !attract) { attract = { car: new Car(cur.tr), bot: new Bot(cur.tr) }; world.clearGhosts(); world.resetRun(); } fillLibrary(); $('note').hidden = !$('note').textContent; } const s = document.querySelector('.sheet#' + v); if (s) { s.scrollTop = 0; } freshen();
 }
+// Gibt es eine neuere Fassung des Spiels? Zwischen zwei Rennen lädt die Seite sie von selbst nach.
+let newer = '', askedAt = -1e9;
+async function freshen() {
+  if (!BUILD.v || !['menu', 'song', 'end'].includes(view)) return; const now = performance.now(); if (!newer && now - askedAt > 45000) { askedAt = now; try { const d = await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json(); if (d.v && d.v !== BUILD.v) newer = d.v; } catch { /* offline */ } }
+  $('neu').hidden = !newer; if (newer && ['menu', 'song'].includes(view) && !race) { let was = newer; try { was = sessionStorage.getItem('geladen'); sessionStorage.setItem('geladen', newer); } catch { /* gesperrt */ } if (was !== newer) reload(); }
+}
+async function reload() { try { await fetch(location.pathname, { cache: 'reload' }); } catch { /* dann eben so */ } location.reload(); }
 function tint(pal) { const r = document.documentElement.style; r.setProperty('--road', css(pal.road)); r.setProperty('--line', css(pal.line)); r.setProperty('--rail', css(pal.rail)); r.setProperty('--on-rail', (pal.rail >> 16) * 0.299 + (pal.rail >> 8 & 255) * 0.587 + (pal.rail & 255) * 0.114 > 128 ? '#15131a' : '#fff'); r.setProperty('--acc', css(pal.acc)); document.querySelector('meta[name=theme-color]').content = css(pal.road); }
 const note = t => { $('note').textContent = t || ''; $('note').hidden = !t; };
 
@@ -40,7 +48,7 @@ function plainViz(bp) { const b = unpack(bp), n = Math.ceil(bp.dur / 200), land 
 let worker = null;
 function analyseFile(buf, name, onP) {
   return new Promise((ok, no) => {
-    worker?.terminate(); worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    worker?.terminate(); worker = new Worker(new URL('./worker.js?v=97a1be14', import.meta.url), { type: 'module' });
     worker.onerror = e => { e.preventDefault?.(); no(new Error(e.message || 'Hintergrundprozess gestoppt')); };
     let tags = {}; const copy = buf.slice(0);
     worker.onmessage = async e => {
@@ -66,7 +74,7 @@ async function openFile(file, demo) {
 }
 async function openDemo(key) {
   const [, title] = DEMOS.find(d => d[0] === key), job = ++loadJob; snd.unlock(); stopRace(); $('l-title').textContent = title; $('l-text').textContent = 'Song laden'; $('l-bar').style.width = '0'; show('load');
-  try { const r = await fetch(`songs/${key}.mp3`); if (!r.ok) throw 0; const b = await r.arrayBuffer(); if (job !== loadJob) return; await openFile(new File([b], key + '.mp3'), { title, artist: 'Music Track' }); } catch { if (job !== loadJob) return; note('Der Beispielsong ließ sich nicht laden. Prüf deine Internetverbindung.'); show('menu'); }
+  try { const r = await fetch(`songs/${key}.mp3${V}`); if (!r.ok) throw 0; const b = await r.arrayBuffer(); if (job !== loadJob) return; await openFile(new File([b], key + '.mp3'), { title, artist: 'Music Track' }); } catch { if (job !== loadJob) return; note('Der Beispielsong ließ sich nicht laden. Prüf deine Internetverbindung.'); show('menu'); }
 }
 async function openKnown(id) {                      // Song aus der Liste
   const job = ++loadJob; stopRace(); $('l-title').textContent = 'Strecke wird geladen'; $('l-text').textContent = 'Bauplan holen'; $('l-bar').style.width = '0'; show('load');
@@ -208,7 +216,7 @@ addEventListener('keydown', e => {
   if (e.repeat) { if (view === 'end' && (e.code === 'Space' || e.code === 'Enter')) e.preventDefault(); return; } if (view === 'pause' && (e.code === 'Escape' || e.code === 'KeyP')) pauseRace(false); else if (view === 'end' && (e.code === 'Backspace' || e.code === 'Delete')) { e.preventDefault(); startRace(); } else if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) full();
 });
 addEventListener('keyup', e => { const k = MAP[e.code]; if (k) keys[k] = 0; });
-addEventListener('blur', () => { for (const k in keys) keys[k] = 0; }); document.addEventListener('visibilitychange', () => { if (document.hidden && view === 'race') pauseRace(true); last = 0; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = 0; }); document.addEventListener('visibilitychange', () => { if (document.hidden && view === 'race') pauseRace(true); last = 0; if (!document.hidden) freshen(); }); $('neu').onclick = reload;
 const full = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {}); };
 const pad = { steer: 0, gas: 0, brake: 0, drift: 0, b: [] };
 function readPad() { let g = null; try { g = [...(navigator.getGamepads?.() || [])].find(x => x && x.connected); } catch { /* gesperrt */ } if (!g) { pad.steer = pad.gas = pad.brake = pad.drift = 0; return; } const ax = g.axes[0] || 0, B = i => g.buttons[i]?.pressed; pad.steer = Math.abs(ax) > 0.12 ? Math.sign(ax) * ((Math.abs(ax) - 0.12) / 0.88) ** 1.4 : (B(15) ? 1 : 0) - (B(14) ? 1 : 0); pad.gas = (g.buttons[7]?.value > 0.1 || B(0)) ? 1 : 0; pad.brake = (g.buttons[6]?.value > 0.1 || B(1)) ? 1 : 0; pad.drift = B(5) || B(2) ? 1 : 0; const hit = i => { const n = B(i), o = pad.b[i]; pad.b[i] = n; return n && !o; }; const y = hit(3), st = hit(9), se = hit(8); if (view === 'race' && race) { if (y && race.state === 'go') race.car.respawn(); if (st) pauseRace(true); if (se) startRace(); } else if (view === 'pause' && st) pauseRace(false); }
@@ -237,6 +245,7 @@ $('o-copy').onclick = async () => { try { await navigator.clipboard.writeText($(
 $('settings').addEventListener('close', async () => { const n = $('o-name').value.trim(), c = $('o-code').value.trim(); if (c && c !== me.secret) { let ok = null; const old = me.id && me.secret; try { ok = await me.adopt(c); } catch { /* offline */ } note(ok ? `Willkommen zurück, ${me.name}.` + (old ? ` Der bisherige Code dieses Geräts war ${old}` : '') : ok === false ? 'Diesen Spieler-Code gibt es nicht. Dein bisheriger bleibt aktiv.' : 'Keine Verbindung zur Bestenliste. Dein bisheriger Code bleibt aktiv, versuch es später noch einmal.'); if (view === 'menu') fillLibrary(); return; } if (n !== me.name) { prefs.set('name', n); if (n) me.save(n).catch(() => {}); } });
 
 // ---------- Start ----------
+if (BUILD.am) $('build').textContent = 'Fassung vom ' + new Date(BUILD.am).toLocaleString('de-DE', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ' Uhr';
 const hashId = () => /^#s-([0-9a-f]{16})$/.exec(location.hash)?.[1];
 addEventListener('hashchange', () => {           // Link im offenen Spiel eingefügt oder Zurück-Taste des Browsers
   const id = hashId(); if (id) { if (id !== cur?.song?.id || view === 'menu') openKnown(id); }
@@ -245,7 +254,7 @@ addEventListener('hashchange', () => {           // Link im offenen Spiel eingef
 addEventListener('resize', () => { world.resize(); if (cur?.tr && view === 'song') drawWave($('s-wave'), 1, 0); });
 (async () => {
   const q = prefs.get('qual', 'auto'); if (q !== 'auto') world.setQuality(+q); fillDemos({}); show('menu'); requestAnimationFrame(loop); store.flush().catch(() => {}); const want = hashId();
-  const l = await Promise.all(DEMOS.map(async ([k]) => { const d = await (await fetch(`songs/${k}.json`)).json(); d.viz.land = b64dec(d.viz.land); d.viz.wave = b64dec(d.viz.wave); demoData[k] = d; demoIds.set(d.id, k); return [k, d]; })).catch(e => { console.warn(e); return []; });
+  const l = await Promise.all(DEMOS.map(async ([k]) => { const d = await (await fetch(`songs/${k}.json${V}`)).json(); d.viz.land = b64dec(d.viz.land); d.viz.wave = b64dec(d.viz.wave); demoData[k] = d; demoIds.set(d.id, k); return [k, d]; })).catch(e => { console.warn(e); return []; });
   if (l.length) { const cols = {}; for (const [k, d] of l) { const p = paletteFor(d.bp); cols[k] = [css(p.car), k === 'neonjagd' ? css(p.car2) : css(p.car2)]; } fillDemos(cols); if (want) await openKnown(want); if (!cur?.tr) { const [, d] = l[0]; cur = { off: 0 }; setTrack({ id: d.id, title: d.title, artist: d.artist, dur: d.bp.dur, bp: d.bp, fp: d.fp }, d.viz); } }
   else if (want) await openKnown(want);
 })();

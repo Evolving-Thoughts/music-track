@@ -1,6 +1,6 @@
 // Musik und Geräusche. Die Musik hängt am Auto: Ist es schneller als der Song, läuft auch der Song schneller,
 // ohne dass sich die Tonhöhe ändert. So fällt der Drop immer genau auf die Landung.
-import { clamp } from './dmath.js';
+import { clamp } from './dmath.js?v=97a1be14';
 
 export class Sound {
   constructor() { this.vol = { music: 0.9, fx: 0.7 }; this.follow = true; }

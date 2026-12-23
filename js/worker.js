@@ -1,7 +1,7 @@
 // Rechnet im Hintergrund: Datei lesen, Musik analysieren, Tonspur fürs Abspielen verpacken.
-import { analyze, songId } from './analysis.js';
-import { sniff, decodeExact, readTags } from './decode.js';
-import { MPEGDecoder, FLACDecoder } from '../vendor/decoders.min.js';
+import { analyze, songId } from './analysis.js?v=97a1be14';
+import { sniff, decodeExact, readTags } from './decode.js?v=97a1be14';
+import { MPEGDecoder, FLACDecoder } from '../vendor/decoders.min.js?v=7fff7fbf';
 
 function toWav(ch, sr) {      // 16 Bit Stereo. So liegt der Ton beim Abspielen exakt auf der Analyse
   const n = ch[0].length, L = ch[0], R = ch[1] || L, b = new ArrayBuffer(44 + n * 4), v = new DataView(b), o = new Int16Array(b, 44), s = (p, t) => { for (let i = 0; i < t.length; i++) v.setUint8(p + i, t.charCodeAt(i)); };

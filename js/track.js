@@ -8,8 +8,8 @@
 //   Melodie     Straße steigt und fällt mit ihr, und die Notenfelder liegen auf ihr
 //   Harmonie    entscheidet über links oder rechts
 //   Abschnitte  kehrt der Refrain wieder, kehren auch seine Kunststücke wieder
-import { PI, clamp, lerp, smooth, rng } from './dmath.js';
-import { unpack } from './analysis.js';
+import { PI, clamp, lerp, smooth, rng } from './dmath.js?v=97a1be14';
+import { unpack } from './analysis.js?v=97a1be14';
 
 export const TRACK_VERSION = 1;
 export const G = 25;              // Schwerkraft im Spiel, kräftiger als echt, damit Sprünge knackig sind
